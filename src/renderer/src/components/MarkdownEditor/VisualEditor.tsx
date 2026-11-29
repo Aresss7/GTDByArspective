@@ -1,9 +1,12 @@
 import React, { useState, useEffect, useRef, useImperativeHandle, forwardRef } from 'react';
-import { useEditor, EditorContent } from '@tiptap/react';
+import { useEditor, EditorContent, ReactNodeViewRenderer, NodeViewWrapper, NodeViewContent } from '@tiptap/react';
+import { DragHandle } from '@tiptap/extension-drag-handle-react';
+import { GripVertical, FileCode, Copy, Check } from 'lucide-react';
 import { Extension, Mark, mergeAttributes } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import StarterKit from '@tiptap/starter-kit';
+import CodeBlock from '@tiptap/extension-code-block';
 import Underline from '@tiptap/extension-underline';
 import Link from '@tiptap/extension-link';
 import HardBreak from '@tiptap/extension-hard-break';
@@ -13,8 +16,65 @@ import { Markdown } from 'tiptap-markdown';
 import { NoteContextMenu } from './NoteContextMenu';
 import { LinkModal } from './LinkModal';
 import { LinkPreviewCard } from './LinkPreviewCard';
+import { ChildPagesBlock } from '../ChildPagesBlock';
 import { extractLinkUrls } from './urlExtractor';
+import { Task } from '@shared/types';
 import { Language } from '../../i18n/translations';
+import { useToast } from '../ToastNotification';
+
+const CustomLink = Link.extend({
+  parseHTML() {
+    return [
+      {
+        tag: 'a[href]',
+        getAttrs: (dom) => {
+          const href = (dom as HTMLElement).getAttribute('href');
+          if (!href) return false;
+          if (href.startsWith('page://')) {
+            return { href };
+          }
+          if (
+            !this.options.isAllowedUri(href, {
+              defaultValidate: (url: string) => true,
+              protocols: this.options.protocols,
+              defaultProtocol: this.options.defaultProtocol,
+            })
+          ) {
+            return false;
+          }
+          return null;
+        },
+      },
+    ];
+  },
+
+  renderHTML({ HTMLAttributes }) {
+    const href = HTMLAttributes.href || '';
+    if (href.startsWith('page://')) {
+      return [
+        'a',
+        {
+          ...HTMLAttributes,
+          class:
+            'page-link-element inline-flex items-center space-x-1 px-2 py-0.5 my-0.5 mx-0.5 rounded-lg bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200 font-semibold no-underline cursor-pointer select-none transition-all shadow-xs',
+          'data-page-link': 'true',
+          'data-page-id': href.replace('page://', ''),
+        },
+        ['span', { class: 'opacity-70 text-xs mr-0.5' }, '📄'],
+        ['span', { class: 'page-link-title' }, 0],
+      ];
+    }
+    return [
+      'a',
+      {
+        ...HTMLAttributes,
+        class:
+          'text-emerald-600 dark:text-emerald-400 underline underline-offset-2 hover:text-emerald-500 cursor-pointer font-medium transition-colors',
+      },
+      0,
+    ];
+  },
+});
 
 export const SearchHighlightKey = new PluginKey('searchHighlight');
 
@@ -205,12 +265,112 @@ export const TextHighlight = Mark.create({
   },
 });
 
+// Кастомный компонент блока кода с кнопкой копирования текста без ```
+export const CodeBlockComponent: React.FC<any> = ({ node, editor, getPos }) => {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+
+    let textToCopy = '';
+
+    // Если выделена часть текста внутри блока кода — копируем именно эту выделенную часть
+    if (editor && !editor.isDestroyed) {
+      const { state } = editor;
+      const { from, to, empty } = state.selection;
+      const nodePos = typeof getPos === 'function' ? getPos() : null;
+      const nodeSize = node.nodeSize;
+
+      if (!empty && nodePos !== null && from < nodePos + nodeSize && to > nodePos) {
+        const innerFrom = Math.max(from, nodePos + 1);
+        const innerTo = Math.min(to, nodePos + nodeSize - 1);
+        if (innerTo > innerFrom) {
+          textToCopy = state.doc.textBetween(innerFrom, innerTo, '\n');
+        }
+      }
+    }
+
+    // Иначе копируем весь чистый код блока без бэктиков ```
+    if (!textToCopy) {
+      textToCopy = node.textContent || '';
+    }
+
+    if (navigator.clipboard && textToCopy) {
+      navigator.clipboard.writeText(textToCopy);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }
+  };
+
+  return (
+    <NodeViewWrapper className="code-block-wrapper relative my-3 rounded-xl bg-zinc-900 border border-zinc-800 overflow-hidden shadow-xs">
+      <div className="flex items-center justify-between px-3.5 py-1.5 bg-zinc-950/80 border-b border-zinc-800 text-[11px] text-zinc-400 font-mono select-none">
+        <span className="flex items-center space-x-1.5 text-zinc-400 font-medium">
+          <FileCode className="w-3.5 h-3.5" />
+          <span>{node.attrs.language || 'code'}</span>
+        </span>
+        <button
+          type="button"
+          contentEditable={false}
+          onClick={handleCopy}
+          className="flex items-center space-x-1.5 px-2.5 py-0.5 rounded-md text-xs font-sans font-medium transition-all bg-zinc-800/90 hover:bg-zinc-700 text-zinc-200 hover:text-white border border-zinc-700/60 shadow-2xs cursor-pointer active:scale-95 select-none"
+          title="Копировать"
+        >
+          {copied ? (
+            <>
+              <Check className="w-3.5 h-3.5 text-emerald-400" />
+              <span className="text-emerald-400 font-semibold">Скопировано</span>
+            </>
+          ) : (
+            <>
+              <Copy className="w-3.5 h-3.5 text-zinc-400" />
+              <span>Копировать</span>
+            </>
+          )}
+        </button>
+      </div>
+      <pre className="p-4 font-mono text-xs text-zinc-100 overflow-x-auto bg-transparent m-0 leading-relaxed">
+        <NodeViewContent as={'code' as any} className="font-mono block" />
+      </pre>
+    </NodeViewWrapper>
+  );
+};
+
+export const CustomCodeBlock = CodeBlock.extend({
+  addNodeView() {
+    return ReactNodeViewRenderer(CodeBlockComponent);
+  },
+  addStorage() {
+    return {
+      markdown: {
+        serialize(state: any, node: any) {
+          state.write('```' + (node.attrs.language || '') + '\n');
+          state.text(node.textContent, false);
+          state.ensureNewLine();
+          state.write('```');
+          state.closeBlock(node);
+        },
+        parse: {
+          setup(markdownit: any) {
+            markdownit.set({ langPrefix: 'language-' });
+          },
+          updateDOM(element: HTMLElement) {
+            element.innerHTML = element.innerHTML.replace(/\n<\/code><\/pre>/g, '</code></pre>');
+          },
+        },
+      },
+    };
+  },
+});
+
 export interface VisualEditorRef {
   getMarkdown: () => string;
   setMarkdown: (md: string) => void;
   focus: () => void;
   undo: () => void;
   redo: () => void;
+  insertPageLink: (pageId: string, title: string, pos?: number, range?: { from: number; to: number }) => void;
 }
 
 interface VisualEditorProps {
@@ -222,6 +382,11 @@ interface VisualEditorProps {
   activeMatchIndex?: number;
   isFullscreen?: boolean;
   language?: Language;
+  childPages?: Task[];
+  onOpenPage?: (pageId: string) => void;
+  onRequestCreatePageAtPos?: (pos: number, selectedText?: string, range?: { from: number; to: number }) => void;
+  onCreateChildPage?: () => void;
+  onPageContextMenu?: (e: React.MouseEvent, page: Task) => void;
 }
 
 export const VisualEditor = forwardRef<VisualEditorRef, VisualEditorProps>(({
@@ -232,9 +397,16 @@ export const VisualEditor = forwardRef<VisualEditorRef, VisualEditorProps>(({
   searchTerm,
   activeMatchIndex,
   isFullscreen = false,
-  language = 'ru',
+  language,
+  childPages,
+  onOpenPage,
+  onRequestCreatePageAtPos,
+  onCreateChildPage,
+  onPageContextMenu,
 }, ref) => {
-  const isEn = language === 'en';
+  const currentLang = language || (typeof localStorage !== 'undefined' ? (localStorage.getItem('gtd-language') as Language) : 'ru') || 'ru';
+  const isEn = currentLang === 'en';
+  const { showToast } = useToast();
   const defaultPlaceholder = isEn 
     ? 'Start typing note content... Right-click for formatting.' 
     : 'Начните вводить текст заметки... Для форматирования нажмите правую кнопку мыши.';
@@ -243,6 +415,11 @@ export const VisualEditor = forwardRef<VisualEditorRef, VisualEditorProps>(({
     y: 0,
     isOpen: false,
   });
+  const [contextMenuPos, setContextMenuPos] = useState<number>(0);
+  const [selectedTextContext, setSelectedTextContext] = useState<{
+    text?: string;
+    range?: { from: number; to: number };
+  }>({});
 
   const [linkModal, setLinkModal] = useState<{ isOpen: boolean; initialUrl: string; initialText: string }>({
     isOpen: false,
@@ -261,11 +438,7 @@ export const VisualEditor = forwardRef<VisualEditorRef, VisualEditorProps>(({
         heading: {
           levels: [1, 2, 3],
         },
-        codeBlock: {
-          HTMLAttributes: {
-            class: 'rounded-xl bg-zinc-900 text-zinc-100 p-4 font-mono text-xs my-3 overflow-x-auto border border-zinc-800',
-          },
-        },
+        codeBlock: false,
         blockquote: {
           HTMLAttributes: {
             class: 'border-l-4 border-emerald-500 pl-4 py-1 italic text-zinc-600 dark:text-zinc-300 my-2',
@@ -286,7 +459,12 @@ export const VisualEditor = forwardRef<VisualEditorRef, VisualEditorProps>(({
             class: 'my-4 border-t border-zinc-200 dark:border-zinc-800',
           },
         },
+        dropcursor: {
+          width: 2,
+          class: 'gtd-dropcursor',
+        },
       }),
+      CustomCodeBlock,
       CustomHardBreak,
       Underline,
       TextColor,
@@ -302,8 +480,13 @@ export const VisualEditor = forwardRef<VisualEditorRef, VisualEditorProps>(({
           class: 'task-item',
         },
       }),
-      Link.configure({
+      CustomLink.configure({
         openOnClick: false,
+        protocols: ['page', 'http', 'https', 'ftp', 'mailto'],
+        isAllowedUri: (url: string, ctx: any) => {
+          if (typeof url === 'string' && url.startsWith('page://')) return true;
+          return ctx?.defaultValidate ? ctx.defaultValidate(url) : true;
+        },
         HTMLAttributes: {
           class: 'text-emerald-600 dark:text-emerald-400 underline underline-offset-2 hover:text-emerald-500 cursor-pointer font-medium transition-colors',
         },
@@ -320,6 +503,28 @@ export const VisualEditor = forwardRef<VisualEditorRef, VisualEditorProps>(({
     editorProps: {
       attributes: {
         class: 'prose dark:prose-invert max-w-none focus:outline-none min-h-[460px] p-5 pr-14 text-sm md:text-base leading-relaxed text-zinc-900 dark:text-zinc-100',
+      },
+      clipboardTextSerializer: (slice: any, view: any): string => {
+        const { state } = view;
+        const { selection } = state;
+        const { from, to, empty, $from, $to } = selection;
+
+        // 1. Если выделение (включая частичное) находится внутри блока кода — копируем именно выделенный текст без ```
+        if (!empty && $from.parent.type.name === 'codeBlock' && $to.parent.type.name === 'codeBlock') {
+          return state.doc.textBetween(from, to, '\n');
+        }
+
+        // 2. Если скопирован узел codeBlock (NodeSelection) или фрагмент содержит исключительно codeBlock:
+        if (slice.content.childCount === 1 && slice.content.firstChild?.type.name === 'codeBlock') {
+          return slice.content.firstChild.textContent;
+        }
+
+        // 3. Для остального контента: используем стандартную Markdown-сериализацию
+        const serializer = (view as any)?.editor?.storage?.markdown?.serializer;
+        if (serializer) {
+          return serializer.serialize(slice.content);
+        }
+        return slice.content.textBetween ? slice.content.textBetween(0, slice.content.size, '\n') : '';
       },
       handleKeyDown: (view, event) => {
         // Ctrl+S / Cmd+S or Ctrl+Enter / Cmd+Enter: сохранение заметки
@@ -363,6 +568,36 @@ export const VisualEditor = forwardRef<VisualEditorRef, VisualEditorProps>(({
       handleDOMEvents: {
         contextmenu: (view, event) => {
           event.preventDefault();
+          const target = event.target as HTMLElement;
+          const pageLink = target.closest('a[href^="page://"]');
+          if (pageLink) {
+            event.stopPropagation();
+            const href = pageLink.getAttribute('href') || '';
+            const pageId = href.replace('page://', '');
+            const child = childPages?.find((c) => c.id === pageId) || ({
+              id: pageId,
+              title: pageLink.textContent?.replace('📄', '').trim() || '',
+            } as Task);
+            if (onPageContextMenu) {
+              onPageContextMenu(event as any, child);
+              return true;
+            }
+          }
+          const { from, to, empty } = view.state.selection;
+          let selText = '';
+          let selRange: { from: number; to: number } | undefined = undefined;
+          if (!empty && to > from) {
+            selText = view.state.doc.textBetween(from, to, ' ').trim();
+            if (selText) {
+              selRange = { from, to };
+            }
+          }
+
+          const coords = { left: event.clientX, top: event.clientY };
+          const hit = view.posAtCoords(coords);
+          const clickPos = hit ? hit.pos : from;
+          setContextMenuPos(clickPos);
+          setSelectedTextContext({ text: selText, range: selRange });
           setContextMenu({
             x: event.clientX,
             y: event.clientY,
@@ -372,9 +607,20 @@ export const VisualEditor = forwardRef<VisualEditorRef, VisualEditorProps>(({
         },
       },
       handleClick: (view, pos, event) => {
+        if (event.button !== 0) return false;
+        const target = event.target as HTMLElement;
+        const pageLink = target.closest('a[href^="page://"]');
+        if (pageLink) {
+          event.preventDefault();
+          event.stopPropagation();
+          const href = pageLink.getAttribute('href') || '';
+          const pageId = href.replace('page://', '');
+          onOpenPage?.(pageId);
+          return true;
+        }
+
         // Ctrl+Click opens link in default external browser
         // Normal click can also open external link safely
-        const target = event.target as HTMLElement;
         const link = target.closest('a');
         if (link) {
           event.preventDefault();
@@ -418,11 +664,21 @@ export const VisualEditor = forwardRef<VisualEditorRef, VisualEditorProps>(({
     });
   }, [initialMarkdown, editor]);
 
+  // Синхронизация содержимого редактора при смене заметки
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    // @ts-ignore
+    const currentMd = editor.storage.markdown?.getMarkdown() ?? '';
+    if (initialMarkdown !== currentMd) {
+      editor.commands.setContent(initialMarkdown);
+    }
+  }, [initialMarkdown, editor]);
+
   // Обновление подсветки поиска и скролл к активному совпадению
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;
 
-    editor.extensionManager.extensions.forEach((ext) => {
+    editor.extensionManager.extensions.forEach((ext: any) => {
       if (ext.name === 'searchHighlight') {
         ext.options.searchTerm = searchTerm || '';
         ext.options.activeIndex = activeMatchIndex || 0;
@@ -463,6 +719,36 @@ export const VisualEditor = forwardRef<VisualEditorRef, VisualEditorProps>(({
     redo: () => {
       editor?.chain().focus().redo().run();
     },
+    insertPageLink: (pageId: string, title: string, pos?: number, range?: { from: number; to: number }) => {
+      if (!editor) return;
+      const cleanTitle = title.replace(/^📄\s*/, '').trim() || (isEn ? 'Page' : 'Страница');
+      const content = [
+        {
+          type: 'text',
+          text: cleanTitle,
+          marks: [{ type: 'link', attrs: { href: `page://${pageId}` } }],
+        },
+        {
+          type: 'text',
+          text: ' ',
+        },
+      ];
+      if (range && range.to > range.from) {
+        editor.chain()
+          .focus()
+          .deleteRange({ from: range.from, to: range.to })
+          .insertContentAt(range.from, content)
+          .run();
+      } else if (typeof pos === 'number') {
+        const safePos = Math.max(0, Math.min(pos, editor.state.doc.content.size));
+        editor.chain().focus().insertContentAt(safePos, content).run();
+      } else {
+        editor.chain().focus().insertContent(content).run();
+      }
+      // @ts-ignore
+      const md = editor.storage.markdown?.getMarkdown() ?? '';
+      onChange(md);
+    },
   }));
 
   if (!editor) {
@@ -471,6 +757,10 @@ export const VisualEditor = forwardRef<VisualEditorRef, VisualEditorProps>(({
 
   // Right-click context menu handler
   const handleContextMenu = (e: React.MouseEvent) => {
+    const target = e.target as HTMLElement;
+    if (target.closest('a[href^="page://"]') || target.closest('.ProseMirror')) {
+      return;
+    }
     e.preventDefault();
     setContextMenu({
       x: e.clientX,
@@ -504,14 +794,56 @@ export const VisualEditor = forwardRef<VisualEditorRef, VisualEditorProps>(({
     editor.chain().focus().unsetLink().run();
   };
 
+  // Копирование чистого текста текущего активного блока кода (без ```)
+  const handleCopyActiveCodeBlock = () => {
+    if (!editor) return;
+    const { state } = editor;
+    const { from, to, empty, $from, $to } = state.selection;
+    let codeText: string | null = null;
+
+    // Если есть непустое выделение внутри блока кода — копируем именно выделенную часть
+    if (!empty && $from.parent.type.name === 'codeBlock' && $to.parent.type.name === 'codeBlock') {
+      codeText = state.doc.textBetween(from, to, '\n');
+    } else {
+      // Иначе копируем весь активный блок кода целиком
+      state.doc.nodesBetween(from, to, (node: any) => {
+        if (node.type.name === 'codeBlock') {
+          codeText = node.textContent;
+          return false;
+        }
+      });
+      if (codeText === null) {
+        for (let d = $from.depth; d > 0; d--) {
+          if ($from.node(d).type.name === 'codeBlock') {
+            codeText = $from.node(d).textContent;
+            break;
+          }
+        }
+      }
+    }
+
+    if (codeText !== null && navigator.clipboard) {
+      navigator.clipboard.writeText(codeText);
+      showToast(isEn ? 'Copied' : 'Скопировано', 'success');
+    }
+  };
+
   return (
     <div className={`relative w-full ${isFullscreen ? 'h-full flex-1 flex flex-col min-h-0' : ''}`}>
       <div 
         onContextMenu={handleContextMenu}
-        className={`w-full rounded-2xl bg-zinc-50 dark:bg-[#191919] border border-zinc-200 dark:border-zinc-800 transition-colors focus-within:border-zinc-400 dark:focus-within:border-zinc-600 ${
+        className={`relative w-full rounded-2xl bg-zinc-50 dark:bg-[#191919] border border-zinc-200 dark:border-zinc-800 transition-colors focus-within:border-zinc-400 dark:focus-within:border-zinc-600 ${
           isFullscreen ? 'flex-1 h-full min-h-0 overflow-y-auto' : ''
         }`}
       >
+        <DragHandle editor={editor} className="gtd-drag-handle">
+          <div
+            className="flex items-center justify-center w-4 h-6 rounded-md text-zinc-400 hover:text-zinc-700 dark:text-zinc-500 dark:hover:text-zinc-200 hover:bg-zinc-200/70 dark:hover:bg-zinc-700/60 cursor-grab active:cursor-grabbing transition-colors select-none"
+            title={isEn ? 'Drag to move block' : 'Перетащите, чтобы переместить блок'}
+          >
+            <GripVertical className="w-3.5 h-3.5" />
+          </div>
+        </DragHandle>
         <EditorContent editor={editor} className={isFullscreen ? 'min-h-full' : ''} />
       </div>
 
@@ -519,7 +851,7 @@ export const VisualEditor = forwardRef<VisualEditorRef, VisualEditorProps>(({
       {discoveredUrls.length > 0 && (
         <div className="mt-4 pt-4 border-t border-zinc-200 dark:border-zinc-800 space-y-2">
           <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-            Предпросмотр ссылок ({discoveredUrls.length})
+            {isEn ? `Link Previews (${discoveredUrls.length})` : `Предпросмотр ссылок (${discoveredUrls.length})`}
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {discoveredUrls.map((url) => (
@@ -530,6 +862,17 @@ export const VisualEditor = forwardRef<VisualEditorRef, VisualEditorProps>(({
             ))}
           </div>
         </div>
+      )}
+
+      {/* Child Pages Block directly below discoveredUrls link previews */}
+      {childPages && childPages.length > 0 && (
+        <ChildPagesBlock
+          pages={childPages}
+          onOpenPage={(id) => onOpenPage?.(id)}
+          onCreatePage={() => onCreateChildPage?.()}
+          onPageContextMenu={(e, p) => onPageContextMenu?.(e, p)}
+          language={language}
+        />
       )}
 
       {/* Right-click Context Menu */}
@@ -566,16 +909,24 @@ export const VisualEditor = forwardRef<VisualEditorRef, VisualEditorProps>(({
         onSetParagraph={() => editor.chain().focus().setParagraph().run()}
         onToggleBlockquote={() => editor.chain().focus().toggleBlockquote().run()}
         onToggleCodeBlock={() => editor.chain().focus().toggleCodeBlock().run()}
+        onCopyCodeBlock={handleCopyActiveCodeBlock}
         onToggleBulletList={() => editor.chain().focus().toggleBulletList().run()}
         onToggleOrderedList={() => editor.chain().focus().toggleOrderedList().run()}
         onToggleTaskList={() => editor.chain().focus().toggleTaskList().run()}
         onInsertHorizontalRule={() => editor.chain().focus().setHorizontalRule().run()}
         onInsertOrEditLink={handleOpenLinkModal}
         onRemoveLink={handleRemoveLink}
-        onInsertFootnote={() => {
-          // Footnote reference insertion
-          editor.chain().focus().insertContent('[^1]').run();
-        }}
+        onNewPageHere={
+          onRequestCreatePageAtPos
+            ? () => {
+                onRequestCreatePageAtPos(
+                  contextMenuPos,
+                  selectedTextContext.text,
+                  selectedTextContext.range
+                );
+              }
+            : undefined
+        }
         onUndo={() => editor.chain().focus().undo().run()}
         onRedo={() => editor.chain().focus().redo().run()}
         onSelectTextColor={(color) => {

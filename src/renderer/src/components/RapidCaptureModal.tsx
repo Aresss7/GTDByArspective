@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { TaskDestination } from '@shared/types';
 import { DefaultCaptureTabSetting } from '../views/SettingsView';
+import { Language } from '../i18n/translations';
 
 interface RapidCaptureModalProps {
   isOpen: boolean;
@@ -20,6 +21,7 @@ interface RapidCaptureModalProps {
   onSaveTask: (title: string, destination: TaskDestination) => Promise<void>;
   currentTab: string;
   defaultCaptureSetting?: DefaultCaptureTabSetting;
+  language?: Language;
 }
 
 const DESTINATION_META: Record<TaskDestination, { label: string; shortLabel: string; icon: React.ComponentType<{ className?: string }> }> = {
@@ -47,7 +49,10 @@ export const RapidCaptureModal: React.FC<RapidCaptureModalProps> = ({
   onSaveTask,
   currentTab,
   defaultCaptureSetting = 'inbox',
+  language,
 }) => {
+  const currentLang = language || (typeof localStorage !== 'undefined' ? (localStorage.getItem('gtd-language') as Language) : 'ru') || 'ru';
+  const isEn = currentLang === 'en';
   const [title, setTitle] = useState('');
   const [destination, setDestination] = useState<TaskDestination>('inbox');
   const [tab2Destination, setTab2Destination] = useState<TaskDestination>('next_actions');
@@ -253,9 +258,9 @@ export const RapidCaptureModal: React.FC<RapidCaptureModalProps> = ({
                       ? 'bg-white dark:bg-[#282828] text-zinc-900 dark:text-zinc-100 font-bold border border-zinc-200 dark:border-zinc-700 shadow-xs'
                       : 'text-zinc-400 dark:text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 hover:bg-zinc-200/50 dark:hover:bg-zinc-800/40'
                   }`}
-                  title="Выбрать другой раздел"
+                  title={isEn ? 'Choose another section' : 'Выбрать другой раздел'}
                 >
-                  <span>Ещё</span>
+                  <span>{isEn ? 'More' : 'Ещё'}</span>
                   <ChevronDown className="w-3 h-3" />
                 </button>
 
@@ -263,7 +268,7 @@ export const RapidCaptureModal: React.FC<RapidCaptureModalProps> = ({
                 {showMoreMenu && (
                   <div className="absolute right-0 top-full mt-1.5 w-48 bg-white dark:bg-[#222222] border border-zinc-200 dark:border-zinc-700 rounded-2xl shadow-xl py-1.5 z-30 animate-fadeIn">
                     <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">
-                      Другие разделы
+                      {isEn ? 'Other sections' : 'Другие разделы'}
                     </div>
                     {otherDestinations.map((d) => {
                       const Icon = DESTINATION_META[d].icon;

@@ -20,7 +20,10 @@ import {
   Minimize2,
   GripVertical,
   Undo2,
-  Redo2
+  Redo2,
+  Folder,
+  ChevronLeft,
+  ChevronRight
 } from 'lucide-react';
 import { Task } from '@shared/types';
 import { matchesSearch } from '@shared/searchEngine';
@@ -28,6 +31,10 @@ import { formatDateDDMMYYYY } from '@shared/dateUtils';
 import { ConfirmDeleteModal } from '../components/ConfirmDeleteModal';
 import { PinLimitModal } from '../components/PinLimitModal';
 import { NoteCardContextMenu } from '../components/NoteCardContextMenu';
+import { CreateSubpageModal } from '../components/CreateSubpageModal';
+import { MovePageModal } from '../components/MovePageModal';
+import { DeletePageModal } from '../components/DeletePageModal';
+import { PageContextMenu } from '../components/PageContextMenu';
 import { MarkdownNoteEditor, MarkdownPreview, MarkdownNoteEditorRef } from '../components/MarkdownEditor';
 import { Language, translations } from '../i18n/translations';
 import { useToast } from '../components/ToastNotification';
@@ -72,6 +79,17 @@ export const NotesView: React.FC<NotesViewProps> = ({
   const [contextMenuNote, setContextMenuNote] = useState<Task | null>(null);
   const [contextMenuPos, setContextMenuPos] = useState<{ x: number; y: number } | null>(null);
 
+  // Вложенные страницы: создание, перемещение, удаление с потомками, контекстное меню
+  const [createSubpageOpen, setCreateSubpageOpen] = useState(false);
+  const [createSubpageContext, setCreateSubpageContext] = useState<{
+    pos?: number;
+    selectedText?: string;
+    range?: { from: number; to: number };
+  }>({});
+  const [pageToMove, setPageToMove] = useState<Task | null>(null);
+  const [pageWithChildrenToDelete, setPageWithChildrenToDelete] = useState<Task | null>(null);
+  const [pageContextMenu, setPageContextMenu] = useState<{ x: number; y: number; page: Task } | null>(null);
+
   const handleNoteContextMenu = (e: React.MouseEvent, note: Task) => {
     e.preventDefault();
     e.stopPropagation();
@@ -96,7 +114,7 @@ export const NotesView: React.FC<NotesViewProps> = ({
   const noteItems = tasks.filter((t) => t.destination === 'notes' && t.status === 'active' && !t.deleted_at);
 
   const pinnedNotesCount = useMemo(() => {
-    return noteItems.filter((n) => Boolean(n.is_pinned)).length;
+    return noteItems.filter((n) => !n.parent_id && Boolean(n.is_pinned)).length;
   }, [noteItems]);
 
   // Переключение режима отображения: 'grid' (сетка) или 'list' (список)
@@ -126,7 +144,7 @@ export const NotesView: React.FC<NotesViewProps> = ({
         if (Array.isArray(parsed) && parsed.length > 0) {
           for (const id of parsed) {
             const match = noteItems.find((n) => n.id === id);
-            if (match && !match.is_pinned) {
+            if (match && !match.is_pinned && !match.parent_id) {
               window.gtdApi.updateTask(id, { is_pinned: 1 }).catch(console.warn);
             }
           }
@@ -135,6 +153,16 @@ export const NotesView: React.FC<NotesViewProps> = ({
       }
     } catch {}
   }, []);
+
+  // Автоочистка: если у вложенной заметки (parent_id) по какой-то причине выставлен is_pinned === 1, сбрасываем его
+  useEffect(() => {
+    const pinnedNested = noteItems.filter((n) => n.parent_id && Boolean(n.is_pinned));
+    if (pinnedNested.length > 0 && window.gtdApi) {
+      Promise.all(pinnedNested.map((n) => window.gtdApi.updateTask(n.id, { is_pinned: 0 })))
+        .then(() => onTaskUpdated())
+        .catch(console.warn);
+    }
+  }, [noteItems, onTaskUpdated]);
 
   const draftTitleRef = useRef(draftTitle);
   const draftContentRef = useRef(draftContent);
@@ -169,6 +197,9 @@ export const NotesView: React.FC<NotesViewProps> = ({
 
   const handleTogglePin = async (note: Task, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
+    // Вложенные страницы не могут быть закреплены на главном экране заметок
+    if (note.parent_id) return;
+
     const isCurrentlyPinned = Boolean(note.is_pinned);
     if (isCurrentlyPinned) {
       if (window.gtdApi) {
@@ -176,8 +207,8 @@ export const NotesView: React.FC<NotesViewProps> = ({
         await onTaskUpdated();
       }
     } else {
-      // Подсчитываем только АКТИВНЫЕ заметки не в корзине
-      const activePinnedCount = noteItems.filter((n) => Boolean(n.is_pinned)).length;
+      // Подсчитываем только АКТИВНЫЕ заметки верхнего уровня не в корзине
+      const activePinnedCount = noteItems.filter((n) => !n.parent_id && Boolean(n.is_pinned)).length;
       if (activePinnedCount >= 4) {
         setIsPinLimitOpen(true);
         return;
@@ -189,7 +220,58 @@ export const NotesView: React.FC<NotesViewProps> = ({
     }
   };
 
-  const filteredNotes = noteItems.filter((n) => matchesSearch(n, searchQuery));
+  // Если поиск пуст — отображаем страницы верхнего уровня (!parent_id).
+  // При активном поиске ищем по всем заметкам и подстраницам
+  const filteredNotes = useMemo(() => {
+    if (!searchQuery.trim()) {
+      return noteItems.filter((n) => !n.parent_id);
+    }
+    return noteItems.filter((n) => matchesSearch(n, searchQuery));
+  }, [noteItems, searchQuery]);
+
+  // Хлебные крошки для открытой страницы
+  const breadcrumbs = useMemo(() => {
+    if (!selectedNote) return [];
+    const path: Task[] = [selectedNote];
+    let curr = selectedNote;
+    const visited = new Set<string>([selectedNote.id]);
+    while (curr.parent_id) {
+      if (visited.has(curr.parent_id)) break;
+      const parent = tasks.find((t) => t.id === curr.parent_id && t.destination === 'notes' && !t.deleted_at);
+      if (!parent) break;
+      visited.add(parent.id);
+      path.unshift(parent);
+      curr = parent;
+    }
+    return path;
+  }, [selectedNote, tasks]);
+
+  // Дочерние страницы текущей открытой страницы, отсортированные по порядку в тексте заметки
+  const currentChildPages = useMemo(() => {
+    if (!selectedNote) return [];
+    const directChildren = tasks.filter(
+      (t) => t.parent_id === selectedNote.id && t.destination === 'notes' && t.status === 'active' && !t.deleted_at
+    );
+    // Извлекаем порядок идентификаторов страниц из draftContent
+    const pageIdOrder: string[] = [];
+    const regex = /\[([^\]]*)\]\(page:\/\/([a-zA-Z0-9_\-]+)\)/g;
+    let match;
+    while ((match = regex.exec(draftContent)) !== null) {
+      const id = match[2];
+      if (!pageIdOrder.includes(id)) {
+        pageIdOrder.push(id);
+      }
+    }
+
+    return [...directChildren].sort((a, b) => {
+      const indexA = pageIdOrder.indexOf(a.id);
+      const indexB = pageIdOrder.indexOf(b.id);
+      if (indexA !== -1 && indexB !== -1) return indexA - indexB;
+      if (indexA !== -1 && indexB === -1) return -1;
+      if (indexA === -1 && indexB !== -1) return 1;
+      return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+    });
+  }, [selectedNote, tasks, draftContent]);
 
   // Подсчёт общего количества вхождений подстроки внутри заметки
   const inNoteMatchesCount = useMemo(() => {
@@ -220,11 +302,11 @@ export const NotesView: React.FC<NotesViewProps> = ({
     setActiveMatchIndex((prev) => (prev - 1 + inNoteMatchesCount) % inNoteMatchesCount);
   };
 
-  // Закреплённые активные заметки идут первыми в списке, новые/недавно отредактированные заметки идут сверху (после закреплённых), затем упорядоченные вручную
+  // Закреплённые активные заметки верхнего уровня идут первыми в списке, новые/недавно отредактированные заметки идут сверху (после закреплённых), затем упорядоченные вручную
   const sortedNotes = useMemo(() => {
     return [...filteredNotes].sort((a, b) => {
-      const aPin = Boolean(a.is_pinned) ? 1 : 0;
-      const bPin = Boolean(b.is_pinned) ? 1 : 0;
+      const aPin = !a.parent_id && Boolean(a.is_pinned) ? 1 : 0;
+      const bPin = !b.parent_id && Boolean(b.is_pinned) ? 1 : 0;
       if (aPin !== bPin) return bPin - aPin;
       const posA = typeof a.position === 'number' && a.position > 0 ? a.position : null;
       const posB = typeof b.position === 'number' && b.position > 0 ? b.position : null;
@@ -274,15 +356,60 @@ export const NotesView: React.FC<NotesViewProps> = ({
     setSaveSuccess(false);
   };
 
-  // Закрытие страницы заметки с автосохранением
-  const handleCloseNote = async () => {
-    setIsFullscreen(false);
-    if (selectedNote && (draftTitle !== selectedNote.title || draftContent !== (selectedNote.notes || ''))) {
-      if (autoSaveNotesOnExit && draftTitle.trim()) {
-        await handleSaveNote();
+  // Автоматическое обновление открытой заметки при внешней синхронизации (с телефона)
+  useEffect(() => {
+    if (!selectedNote) return;
+    const latest = tasks.find((t) => t.id === selectedNote.id);
+    if (!latest) {
+      setSelectedNote(null);
+      return;
+    }
+    if (latest.updated_at !== selectedNote.updated_at) {
+      const isDirty = draftTitle !== selectedNote.title || draftContent !== (selectedNote.notes || '');
+      setSelectedNote(latest);
+      // Если у пользователя нет несохранённых локальных правок, обновляем текст в редакторе на свежий из синхронизации
+      if (!isDirty) {
+        setDraftTitle(latest.title);
+        setDraftContent(latest.notes || '');
+        draftTitleRef.current = latest.title;
+        draftContentRef.current = latest.notes || '';
       }
     }
+  }, [tasks, selectedNote, draftTitle, draftContent]);
+
+  // Закрытие страницы заметки с автосохранением: мгновенный выход в список и фоновое сохранение
+  const handleCloseNote = async () => {
+    setIsFullscreen(false);
+    const noteToSave = selectedNote;
+    const titleToSave = draftTitle.trim();
+    const contentToSave = editorRef.current?.getMarkdown?.() ?? draftContent;
+    const shouldSave =
+      autoSaveNotesOnExit &&
+      noteToSave &&
+      titleToSave &&
+      (titleToSave !== noteToSave.title || contentToSave !== (noteToSave.notes || ''));
+
+    // Мгновенно выходим к списку заметок в UI без задержек
     setSelectedNote(null);
+    setDraftTitle('');
+    setDraftContent('');
+    setInNoteSearchOpen(false);
+    setInNoteQuery('');
+
+    // Если есть изменения — сохраняем их в фоне
+    if (shouldSave && noteToSave) {
+      try {
+        await window.gtdApi.updateTask(noteToSave.id, {
+          title: titleToSave,
+          notes: contentToSave.trim() || undefined,
+          position: 0,
+        });
+        showToast(isEn ? 'Note saved' : 'Заметка сохранена', 'success');
+        await onTaskUpdated();
+      } catch (e) {
+        console.error('Failed to auto-save note on exit:', e);
+      }
+    }
   };
 
   // Выход без сохранения изменений
@@ -340,40 +467,332 @@ export const NotesView: React.FC<NotesViewProps> = ({
   const handleConfirmDelete = async () => {
     if (!window.gtdApi || !noteToDelete) return;
     try {
-      await window.gtdApi.deleteTask(noteToDelete.id, false);
-      if (selectedNote?.id === noteToDelete.id) {
+      const deletedId = noteToDelete.id;
+      const parentId = noteToDelete.parent_id;
+      await window.gtdApi.deleteTask(deletedId, false);
+
+      // Удаляем ссылку на удаленную страницу из текущей открытой заметки (если есть)
+      if (selectedNote) {
+        const curDraft = draftContentRef.current || draftContent;
+        const pageLinkRegex = new RegExp(`\\[([^\\]]*)\\]\\(page:\\/\\/${deletedId}\\)`, 'g');
+        if (pageLinkRegex.test(curDraft)) {
+          const cleaned = curDraft
+            .replace(pageLinkRegex, '')
+            .replace(/\n\s*\n\s*\n/g, '\n\n')
+            .trim();
+          setDraftContent(cleaned);
+          draftContentRef.current = cleaned;
+          await window.gtdApi.updateTask(selectedNote.id, { notes: cleaned });
+        }
+      }
+
+      // Если родитель — другая заметка, удаляем ссылку и из нее
+      if (parentId && parentId !== selectedNote?.id) {
+        const parent = tasks.find((t) => t.id === parentId);
+        if (parent && parent.notes) {
+          const cleaned = parent.notes
+            .replace(new RegExp(`\\[([^\\]]*)\\]\\(page:\\/\\/${deletedId}\\)`, 'g'), '')
+            .replace(/\n\s*\n\s*\n/g, '\n\n')
+            .trim();
+          await window.gtdApi.updateTask(parent.id, { notes: cleaned });
+        }
+      }
+
+      if (selectedNote?.id === deletedId) {
         setSelectedNote(null);
       }
       setNoteToDelete(null);
       await onTaskUpdated();
+      showToast(isEn ? 'Page moved to Trash' : 'Страница перемещена в «Мусор»', 'info');
     } catch (e) {
       console.error(e);
     }
   };
 
-  // Горячая клавиша Escape для закрытия поиска в заметке, выхода из полноэкранного режима или возврата к списку
+  // Открытие страницы по её ID (из ссылки в тексте или из нижнего блока)
+  const handleOpenPage = async (pageId: string) => {
+    if (selectedNote && (draftTitle !== selectedNote.title || draftContent !== (selectedNote.notes || ''))) {
+      if (autoSaveNotesOnExit && draftTitle.trim()) {
+        await handleSaveNote();
+      }
+    }
+    let target = tasks.find((t) => t.id === pageId && t.destination === 'notes' && !t.deleted_at);
+    if (!target && window.gtdApi) {
+      const fetched = await window.gtdApi.getTaskById(pageId);
+      if (fetched && fetched.destination === 'notes' && !fetched.deleted_at) {
+        target = fetched;
+      }
+    }
+    if (target) {
+      handleOpenNote(target);
+    }
+  };
+
+  // Переход к родителю по хлебным крошкам
+  const handleNavigateToAncestor = async (ancestorNote: Task) => {
+    if (selectedNote && (draftTitle !== selectedNote.title || draftContent !== (selectedNote.notes || ''))) {
+      if (autoSaveNotesOnExit && draftTitle.trim()) {
+        await handleSaveNote();
+      }
+    }
+    handleOpenNote(ancestorNote);
+  };
+
+  // Создание дочерней страницы
+  const handleCreateSubpage = async (title: string) => {
+    if (!selectedNote || !window.gtdApi) return;
+    try {
+      if (draftTitle !== selectedNote.title || draftContent !== (selectedNote.notes || '')) {
+        await handleSaveNote();
+      }
+      const newPage = await window.gtdApi.createTask({
+        title,
+        destination: 'notes',
+        parent_id: selectedNote.id,
+      });
+
+      const linkMd = `[${title}](page://${newPage.id})`;
+
+      if (createSubpageContext.range) {
+        editorRef.current?.insertPageLink(newPage.id, title, undefined, createSubpageContext.range);
+      } else if (typeof createSubpageContext.pos === 'number') {
+        editorRef.current?.insertPageLink(newPage.id, title, createSubpageContext.pos);
+      } else {
+        editorRef.current?.insertPageLink(newPage.id, title);
+      }
+      const updatedMd = editorRef.current?.getMarkdown?.() ?? (draftContent ? `${draftContent}\n\n${linkMd}` : linkMd);
+      setDraftContent(updatedMd);
+      await window.gtdApi.updateTask(selectedNote.id, { notes: updatedMd });
+      await onTaskUpdated();
+      showToast(isEn ? 'Subpage created' : 'Дочерняя страница создана', 'success');
+    } catch (e) {
+      console.error('Failed to create subpage:', e);
+    }
+  };
+
+  // Перемещение страницы к новому родителю или на верхний уровень
+  const handleMovePage = async (pageId: string, newParentId: string | null) => {
+    const page = tasks.find((t) => t.id === pageId);
+    if (!page || !window.gtdApi) return;
+    const oldParentId = page.parent_id || null;
+    if (oldParentId === newParentId) return;
+
+    try {
+      // 1. Обновляем parent_id перемещаемой страницы. При переносе внутрь другой страницы обязательно снимаем закрепление
+      if (newParentId) {
+        await window.gtdApi.updateTask(pageId, { parent_id: newParentId, is_pinned: 0 });
+      } else {
+        await window.gtdApi.updateTask(pageId, { parent_id: null });
+      }
+
+      // 2. Удаляем ссылку из старого родителя, если он был
+      if (oldParentId) {
+        const oldParent = tasks.find((t) => t.id === oldParentId);
+        if (oldParent && oldParent.notes) {
+          const cleaned = oldParent.notes
+            .replace(new RegExp(`\\[([^\\]]*)\\]\\(page:\\/\\/${pageId}\\)`, 'g'), '')
+            .replace(/\n\s*\n\s*\n/g, '\n\n')
+            .trim();
+          await window.gtdApi.updateTask(oldParentId, { notes: cleaned });
+          if (selectedNote?.id === oldParentId) {
+            setDraftContent(cleaned);
+          }
+        }
+      }
+
+      // 3. Добавляем ссылку в нового родителя, если он выбран
+      if (newParentId) {
+        const newParent = tasks.find((t) => t.id === newParentId);
+        if (newParent) {
+          const linkMd = `[${page.title}](page://${pageId})`;
+          const updated = newParent.notes ? `${newParent.notes}\n\n${linkMd}` : linkMd;
+          await window.gtdApi.updateTask(newParentId, { notes: updated });
+          if (selectedNote?.id === newParentId) {
+            setDraftContent(updated);
+          }
+        }
+      }
+
+      await onTaskUpdated();
+      showToast(isEn ? 'Page moved' : 'Страница перемещена', 'success');
+    } catch (e) {
+      console.error('Failed to move page:', e);
+    }
+  };
+
+  // Запрос на удаление (проверяет наличие дочерних страниц)
+  const handleRequestDeleteNote = (note: Task) => {
+    const children = tasks.filter((t) => t.parent_id === note.id && t.destination === 'notes' && !t.deleted_at);
+    if (children.length > 0) {
+      setPageWithChildrenToDelete(note);
+    } else {
+      setNoteToDelete(note);
+    }
+  };
+
+  // Удаление всей иерархии страниц
+  const handleDeleteHierarchy = async (page: Task) => {
+    if (!window.gtdApi) return;
+    try {
+      const queue = [page.id];
+      const allIdsToDelete = [page.id];
+      while (queue.length > 0) {
+        const currId = queue.shift()!;
+        for (const t of tasks) {
+          if (t.parent_id === currId && t.destination === 'notes' && !t.deleted_at && !allIdsToDelete.includes(t.id)) {
+            allIdsToDelete.push(t.id);
+            queue.push(t.id);
+          }
+        }
+      }
+
+      for (const id of allIdsToDelete) {
+        await window.gtdApi.deleteTask(id, false);
+      }
+
+      // Удаляем ссылки на удаленные страницы из текущей открытой заметки (если есть)
+      if (selectedNote) {
+        let curDraft = draftContentRef.current || draftContent;
+        let modified = false;
+        for (const id of allIdsToDelete) {
+          const reg = new RegExp(`\\[([^\\]]*)\\]\\(page:\\/\\/${id}\\)`, 'g');
+          if (reg.test(curDraft)) {
+            curDraft = curDraft.replace(reg, '');
+            modified = true;
+          }
+        }
+        if (modified) {
+          const cleaned = curDraft.replace(/\n\s*\n\s*\n/g, '\n\n').trim();
+          setDraftContent(cleaned);
+          draftContentRef.current = cleaned;
+          await window.gtdApi.updateTask(selectedNote.id, { notes: cleaned });
+        }
+      }
+
+      if (page.parent_id && page.parent_id !== selectedNote?.id) {
+        const parent = tasks.find((t) => t.id === page.parent_id);
+        if (parent && parent.notes) {
+          const cleaned = parent.notes
+            .replace(new RegExp(`\\[([^\\]]*)\\]\\(page:\\/\\/${page.id}\\)`, 'g'), '')
+            .replace(/\n\s*\n\s*\n/g, '\n\n')
+            .trim();
+          await window.gtdApi.updateTask(parent.id, { notes: cleaned });
+        }
+      }
+
+      if (selectedNote && allIdsToDelete.includes(selectedNote.id)) {
+        setSelectedNote(null);
+      }
+      setPageWithChildrenToDelete(null);
+      await onTaskUpdated();
+      showToast(isEn ? 'Page hierarchy moved to Trash' : 'Иерархия страниц перемещена в «Мусор»', 'info');
+    } catch (e) {
+      console.error('Failed to delete hierarchy:', e);
+    }
+  };
+
+  // Удаление только родительской страницы с повышением дочерних на уровень выше
+  const handleDeletePromoteChildren = async (page: Task) => {
+    if (!window.gtdApi) return;
+    try {
+      const directChildren = tasks.filter((t) => t.parent_id === page.id && t.destination === 'notes' && !t.deleted_at);
+      for (const child of directChildren) {
+        await window.gtdApi.updateTask(child.id, { parent_id: page.parent_id || null });
+      }
+
+      await window.gtdApi.deleteTask(page.id, false);
+
+      // Удаляем ссылку из текущей открытой заметки (если есть)
+      if (selectedNote) {
+        const curDraft = draftContentRef.current || draftContent;
+        const reg = new RegExp(`\\[([^\\]]*)\\]\\(page:\\/\\/${page.id}\\)`, 'g');
+        if (reg.test(curDraft)) {
+          const cleaned = curDraft.replace(reg, '').replace(/\n\s*\n\s*\n/g, '\n\n').trim();
+          setDraftContent(cleaned);
+          draftContentRef.current = cleaned;
+          await window.gtdApi.updateTask(selectedNote.id, { notes: cleaned });
+        }
+      }
+
+      if (page.parent_id && page.parent_id !== selectedNote?.id) {
+        const parent = tasks.find((t) => t.id === page.parent_id);
+        if (parent && parent.notes) {
+          const cleaned = parent.notes
+            .replace(new RegExp(`\\[([^\\]]*)\\]\\(page:\\/\\/${page.id}\\)`, 'g'), '')
+            .replace(/\n\s*\n\s*\n/g, '\n\n')
+            .trim();
+          await window.gtdApi.updateTask(parent.id, { notes: cleaned });
+        }
+      }
+
+      if (selectedNote?.id === page.id) {
+        setSelectedNote(null);
+      }
+      setPageWithChildrenToDelete(null);
+      await onTaskUpdated();
+      showToast(isEn ? 'Page deleted, subpages moved up' : 'Страница удалена, дочерние перемещены на уровень выше', 'info');
+    } catch (e) {
+      console.error('Failed to promote children on delete:', e);
+    }
+  };
+
+  // Горячая клавиша Escape для закрытия поиска в заметке, модальных окон или мгновенного выхода к списку
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (inNoteSearchOpen) {
           e.preventDefault();
+          e.stopPropagation();
           setInNoteSearchOpen(false);
           setInNoteQuery('');
           return;
         }
+        if (createSubpageOpen) {
+          e.preventDefault();
+          e.stopPropagation();
+          setCreateSubpageOpen(false);
+          return;
+        }
+        if (pageToMove) {
+          e.preventDefault();
+          e.stopPropagation();
+          setPageToMove(null);
+          return;
+        }
+        if (pageWithChildrenToDelete) {
+          e.preventDefault();
+          e.stopPropagation();
+          setPageWithChildrenToDelete(null);
+          return;
+        }
+        if (noteToDelete) {
+          e.preventDefault();
+          e.stopPropagation();
+          setNoteToDelete(null);
+          return;
+        }
+        if (isPinLimitOpen) {
+          e.preventDefault();
+          e.stopPropagation();
+          setIsPinLimitOpen(false);
+          return;
+        }
         if (isFullscreen) {
           e.preventDefault();
+          e.stopPropagation();
           setIsFullscreen(false);
           return;
         }
-        if (selectedNote && !noteToDelete) {
+        if (selectedNote) {
+          e.preventDefault();
+          e.stopPropagation();
           handleCloseNote();
         }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [inNoteSearchOpen, isFullscreen, selectedNote, draftTitle, draftContent, noteToDelete]);
+  }, [inNoteSearchOpen, isFullscreen, selectedNote, draftTitle, draftContent, noteToDelete, createSubpageOpen, pageToMove, pageWithChildrenToDelete, isPinLimitOpen, autoSaveNotesOnExit, isEn]);
 
   // Горячая клавиша Ctrl+F / Cmd+F:
   // Если открыта заметка — открывает поиск внутри этой заметки.
@@ -417,98 +836,141 @@ export const NotesView: React.FC<NotesViewProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [selectedNote, draftTitle, draftContent]);
 
-  // ЕСЛИ ОТКРЫТА СТРАНИЦА ЗАМЕТКИ
-  if (selectedNote) {
-    return (
-      <div className={`w-full max-w-6xl mx-auto space-y-5 animate-fadeIn ${isFullscreen ? 'h-full flex flex-col' : ''}`}>
+  // РЕНДЕР
+  return (
+    <>
+      {selectedNote ? (
+        <div className={`w-full max-w-6xl mx-auto space-y-5 animate-fadeIn ${isFullscreen ? 'h-full flex flex-col' : ''}`}>
         {/* Верхняя навигационная панель страницы заметки (скрыта в полноэкранном режиме) */}
         {!isFullscreen && (
-          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-zinc-200 dark:border-zinc-800">
-          <div className="flex items-center space-x-3">
-            <button
-              onClick={handleCloseNote}
-              className="flex items-center space-x-2 px-3.5 py-2 rounded-2xl bg-zinc-100 dark:bg-[#222222] hover:bg-zinc-200 dark:hover:bg-[#2b2b2b] text-xs font-bold text-zinc-700 dark:text-zinc-200 transition-all cursor-pointer shadow-xs active:scale-95"
-              title={isEn ? 'Back to all notes (Esc)' : 'Вернуться ко всем заметкам (Esc)'}
-            >
-              <ArrowLeft className="w-4 h-4" />
-              <span>{t.notesAll}</span>
-            </button>
-            <span className="text-xs text-zinc-400">|</span>
-            <span className="text-xs text-zinc-400 flex items-center space-x-1">
-              <Calendar className="w-3.5 h-3.5" />
-              <span>{t.notesCreated}: {formatDateDDMMYYYY(selectedNote.updated_at || selectedNote.created_at)}</span>
-            </span>
-          </div>
+          <div className="space-y-2 pb-3 border-b border-zinc-200 dark:border-zinc-800">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center space-x-3">
+                <button
+                  onClick={handleCloseNote}
+                  className="flex items-center space-x-2 px-3.5 py-2 rounded-2xl bg-zinc-100 dark:bg-[#222222] hover:bg-zinc-200 dark:hover:bg-[#2b2b2b] text-xs font-bold text-zinc-700 dark:text-zinc-200 transition-all cursor-pointer shadow-xs active:scale-95"
+                  title={isEn ? 'Back to all notes (Esc)' : 'Вернуться ко всем заметкам (Esc)'}
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                  <span>{t.notesAll}</span>
+                </button>
+                <span className="text-xs text-zinc-400">|</span>
+                <span className="text-xs text-zinc-400 flex items-center space-x-1">
+                  <Calendar className="w-3.5 h-3.5" />
+                  <span>{t.notesCreated}: {formatDateDDMMYYYY(selectedNote.updated_at || selectedNote.created_at)}</span>
+                </span>
+              </div>
 
-          <div className="flex items-center space-x-2">
-            {/* Группа действий редактирования (Отмена, Повтор, Копировать, Сохранить) */}
-            <div className="flex items-center bg-zinc-100 dark:bg-[#222222] p-1 rounded-2xl border border-zinc-200 dark:border-zinc-800 space-x-1 shadow-2xs">
-              {/* Отмена */}
-              <button
-                type="button"
-                onClick={() => editorRef.current?.undo()}
-                className="p-2 rounded-xl text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-white dark:hover:bg-[#2c2c2c] transition-all cursor-pointer shadow-2xs active:scale-90"
-                title={isEn ? 'Undo (Ctrl+Z)' : 'Отменить (Ctrl+Z)'}
-              >
-                <Undo2 className="w-4 h-4" />
-              </button>
+              <div className="flex items-center space-x-2">
+                {/* Группа действий редактирования (Отмена, Повтор, Копировать, Сохранить) */}
+                <div className="flex items-center bg-zinc-100 dark:bg-[#222222] p-1 rounded-2xl border border-zinc-200 dark:border-zinc-800 space-x-1 shadow-2xs">
+                  {/* Отмена */}
+                  <button
+                    type="button"
+                    onClick={() => editorRef.current?.undo()}
+                    className="p-2 rounded-xl text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-white dark:hover:bg-[#2c2c2c] transition-all cursor-pointer shadow-2xs active:scale-90"
+                    title={isEn ? 'Undo (Ctrl+Z)' : 'Отменить (Ctrl+Z)'}
+                  >
+                    <Undo2 className="w-4 h-4" />
+                  </button>
 
-              {/* Повтор */}
-              <button
-                type="button"
-                onClick={() => editorRef.current?.redo()}
-                className="p-2 rounded-xl text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-white dark:hover:bg-[#2c2c2c] transition-all cursor-pointer shadow-2xs active:scale-90"
-                title={isEn ? 'Redo (Ctrl+Y / Ctrl+Shift+Z)' : 'Повторить (Ctrl+Y / Ctrl+Shift+Z)'}
-              >
-                <Redo2 className="w-4 h-4" />
-              </button>
+                  {/* Повтор */}
+                  <button
+                    type="button"
+                    onClick={() => editorRef.current?.redo()}
+                    className="p-2 rounded-xl text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-white dark:hover:bg-[#2c2c2c] transition-all cursor-pointer shadow-2xs active:scale-90"
+                    title={isEn ? 'Redo (Ctrl+Y / Ctrl+Shift+Z)' : 'Повторить (Ctrl+Y / Ctrl+Shift+Z)'}
+                  >
+                    <Redo2 className="w-4 h-4" />
+                  </button>
 
-              <div className="w-[1px] h-4 bg-zinc-200 dark:bg-zinc-700/80 mx-0.5" />
+                  <div className="w-[1px] h-4 bg-zinc-200 dark:bg-zinc-700/80 mx-0.5" />
 
-              {/* Копировать */}
-              <button
-                type="button"
-                onClick={handleCopyNote}
-                className="p-2 rounded-xl text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-white dark:hover:bg-[#2c2c2c] transition-all cursor-pointer shadow-2xs active:scale-90"
-                title={isCopied ? (isEn ? 'Copied!' : 'Скопировано!') : (isEn ? 'Copy text' : 'Скопировать текст')}
-              >
-                {isCopied ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
-              </button>
+                  {/* Копировать */}
+                  <button
+                    type="button"
+                    onClick={handleCopyNote}
+                    className="p-2 rounded-xl text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-white dark:hover:bg-[#2c2c2c] transition-all cursor-pointer shadow-2xs active:scale-90"
+                    title={isCopied ? (isEn ? 'Copied!' : 'Скопировано!') : (isEn ? 'Copy text' : 'Скопировать текст')}
+                  >
+                    {isCopied ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
+                  </button>
 
-              {/* Сохранить */}
-              <button
-                type="button"
-                onClick={handleSaveNote}
-                disabled={isSaving || !draftTitle.trim()}
-                className={`p-2 rounded-xl transition-all cursor-pointer shadow-2xs active:scale-90 ${
-                  saveSuccess
-                    ? 'bg-emerald-500 text-white'
-                    : 'bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:hover:bg-zinc-200 text-white dark:text-zinc-900 disabled:opacity-40'
-                }`}
-                title={
-                  saveSuccess
-                    ? (isEn ? 'Saved!' : 'Сохранено!')
-                    : isSaving
-                    ? (isEn ? 'Saving...' : 'Сохранение...')
-                    : (isEn ? 'Save note (Ctrl+S)' : 'Сохранить заметку (Ctrl+S)')
-                }
-              >
-                {saveSuccess ? <Check className="w-4 h-4" /> : <Save className="w-4 h-4" />}
-              </button>
+                  {/* Сохранить */}
+                  <button
+                    type="button"
+                    onClick={handleSaveNote}
+                    disabled={isSaving || !draftTitle.trim()}
+                    className={`p-2 rounded-xl transition-all cursor-pointer shadow-2xs active:scale-90 ${
+                      saveSuccess
+                        ? 'bg-emerald-500 text-white'
+                        : 'bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:hover:bg-zinc-200 text-white dark:text-zinc-900 disabled:opacity-40'
+                    }`}
+                    title={
+                      saveSuccess
+                        ? (isEn ? 'Saved!' : 'Сохранено!')
+                        : isSaving
+                        ? (isEn ? 'Saving...' : 'Сохранение...')
+                        : (isEn ? 'Save note (Ctrl+S)' : 'Сохранить заметку (Ctrl+S)')
+                    }
+                  >
+                    {saveSuccess ? <Check className="w-4 h-4" /> : <Save className="w-4 h-4" />}
+                  </button>
+                </div>
+
+                {/* Кнопка выйти без сохранения */}
+                <button
+                  type="button"
+                  onClick={handleExitWithoutSaving}
+                  className="flex items-center space-x-1.5 px-3.5 py-2 rounded-2xl border border-zinc-200 dark:border-zinc-700 hover:bg-rose-50 hover:border-rose-300 dark:hover:bg-rose-950/40 dark:hover:border-rose-900 text-xs font-semibold text-zinc-600 hover:text-rose-600 dark:text-zinc-300 dark:hover:text-rose-400 transition-all cursor-pointer shadow-xs active:scale-95"
+                  title={isEn ? 'Discard changes and exit' : 'Выйти без сохранения изменений'}
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>{isEn ? 'Discard' : 'Выйти без сохранения'}</span>
+                </button>
+              </div>
             </div>
 
-            {/* Кнопка выйти без сохранения */}
-            <button
-              type="button"
-              onClick={handleExitWithoutSaving}
-              className="flex items-center space-x-1.5 px-3.5 py-2 rounded-2xl border border-zinc-200 dark:border-zinc-700 hover:bg-rose-50 hover:border-rose-300 dark:hover:bg-rose-950/40 dark:hover:border-rose-900 text-xs font-semibold text-zinc-600 hover:text-rose-600 dark:text-zinc-300 dark:hover:text-rose-400 transition-all cursor-pointer shadow-xs active:scale-95"
-              title={isEn ? 'Discard changes and exit' : 'Выйти без сохранения изменений'}
-            >
-              <X className="w-3.5 h-3.5" />
-              <span>{isEn ? 'Discard' : 'Выйти без сохранения'}</span>
-            </button>
+            {/* Хлебные крошки и навигация назад к родительской странице */}
+            <div className="flex items-center space-x-1.5 text-xs text-zinc-500 dark:text-zinc-400 pt-1 overflow-x-auto scrollbar-none">
+              {breadcrumbs.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => handleNavigateToAncestor(breadcrumbs[breadcrumbs.length - 2])}
+                  className="flex items-center space-x-1 px-2.5 py-1 rounded-xl bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-200 font-bold text-[11px] transition-colors mr-1 cursor-pointer shrink-0 shadow-2xs"
+                  title={t.pagesBackToParent}
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                  <span>{t.pagesBackToParent}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleCloseNote}
+                className="hover:text-zinc-900 dark:hover:text-zinc-100 font-semibold transition-colors cursor-pointer flex items-center space-x-1 shrink-0"
+              >
+                <span>{t.pagesBreadcrumbRoot}</span>
+              </button>
+              {breadcrumbs.map((crumb, idx) => (
+                <React.Fragment key={crumb.id}>
+                  <ChevronRight className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                  {idx === breadcrumbs.length - 1 ? (
+                    <span className="font-bold text-zinc-900 dark:text-zinc-100 truncate max-w-[200px] shrink-0">
+                      {crumb.title || (isEn ? 'Untitled' : 'Без названия')}
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleNavigateToAncestor(crumb)}
+                      className="hover:text-zinc-900 dark:hover:text-zinc-100 font-medium transition-colors cursor-pointer truncate max-w-[150px] shrink-0"
+                    >
+                      {crumb.title || (isEn ? 'Untitled' : 'Без названия')}
+                    </button>
+                  )}
+                </React.Fragment>
+              ))}
+            </div>
           </div>
-        </div>
         )}
 
         {/* Панель поиска внутри заметки (Ctrl+F) — плавающая поверх контента, не уходит при листании */}
@@ -544,7 +1006,7 @@ export const NotesView: React.FC<NotesViewProps> = ({
               <span className="text-[11px] text-zinc-400 font-mono">
                 {inNoteQuery.trim()
                   ? inNoteMatchesCount > 0
-                    ? `${activeMatchIndex + 1} из ${inNoteMatchesCount}`
+                    ? (isEn ? `${activeMatchIndex + 1} of ${inNoteMatchesCount}` : `${activeMatchIndex + 1} из ${inNoteMatchesCount}`)
                     : isEn
                       ? 'Not found'
                       : 'Не найдено'
@@ -616,6 +1078,7 @@ export const NotesView: React.FC<NotesViewProps> = ({
           {/* Редактируемый текст заметки */}
           <div className={isFullscreen ? 'flex-1 flex flex-col min-h-0' : 'space-y-1.5 pt-1'}>
             <MarkdownNoteEditor
+              key={selectedNote.id}
               ref={editorRef}
               value={draftContent}
               onChange={(val) => setDraftContent(val)}
@@ -626,33 +1089,23 @@ export const NotesView: React.FC<NotesViewProps> = ({
               isFullscreen={isFullscreen}
               onToggleFullscreen={() => setIsFullscreen((prev) => !prev)}
               language={language}
+              childPages={currentChildPages}
+              onOpenPage={handleOpenPage}
+              onRequestCreatePageAtPos={(pos, selectedText, range) => {
+                setCreateSubpageContext({ pos, selectedText, range });
+                setCreateSubpageOpen(true);
+              }}
+              onCreateChildPage={() => {
+                setCreateSubpageContext({});
+                setCreateSubpageOpen(true);
+              }}
+              onPageContextMenu={(e, p) => setPageContextMenu({ x: e.clientX, y: e.clientY, page: p })}
             />
           </div>
         </div>
-
-        {/* Модальное окно подтверждения удаления */}
-        <ConfirmDeleteModal
-          isOpen={Boolean(noteToDelete)}
-          title={noteToDelete?.title || ''}
-          description={isEn ? 'The note will be moved to Trash.' : 'Заметка будет перемещена в раздел «Мусор».'}
-          confirmText={isEn ? 'Move to Trash' : 'Переместить в Мусор'}
-          onClose={() => setNoteToDelete(null)}
-          onConfirm={handleConfirmDelete}
-        />
-
-        {/* Модальное окно предупреждения о лимите закреплений */}
-        <PinLimitModal
-          isOpen={isPinLimitOpen}
-          onClose={() => setIsPinLimitOpen(false)}
-          language={language}
-        />
       </div>
-    );
-  }
-
-  // ОБЩИЙ СПИСОК ВСЕХ ЗАМЕТОК
-  return (
-    <div className="w-full max-w-6xl mx-auto space-y-6">
+    ) : (
+      <div className="w-full max-w-6xl mx-auto space-y-6">
       {/* Панель поиска, индикатор закреплений и переключатель вида */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="relative flex-1 max-w-md">
@@ -717,7 +1170,7 @@ export const NotesView: React.FC<NotesViewProps> = ({
         /* Режим сетки (Grid) */
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {sortedNotes.map((note, idx) => {
-            const isPinned = Boolean(note.is_pinned);
+            const isPinned = !note.parent_id && Boolean(note.is_pinned);
             return (
               <div
                 key={note.id}
@@ -755,7 +1208,10 @@ export const NotesView: React.FC<NotesViewProps> = ({
                     await handleReorderNotes(sourceId, note.id);
                   }
                 }}
-                onClick={() => handleOpenNote(note)}
+                onClick={(e) => {
+                  if (e.button !== 0) return;
+                  handleOpenNote(note);
+                }}
                 onContextMenu={(e) => handleNoteContextMenu(e, note)}
                 className={`p-5 bg-white dark:bg-[#222222] rounded-3xl border shadow-sm hover:shadow-md transition-all flex flex-col justify-between group cursor-pointer ${
                   draggingNoteId === note.id ? 'opacity-40 scale-[0.99]' : ''
@@ -781,20 +1237,30 @@ export const NotesView: React.FC<NotesViewProps> = ({
                       <h4 className="text-sm font-bold text-zinc-900 dark:text-zinc-100 group-hover:text-zinc-600 dark:group-hover:text-zinc-300 transition-colors line-clamp-2">
                         {note.title}
                       </h4>
+                      {note.parent_id && (
+                        <span className="shrink-0 text-[10px] font-semibold text-zinc-600 dark:text-zinc-300 bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 px-1.5 py-0.5 rounded-md flex items-center space-x-1">
+                          <Folder className="w-2.5 h-2.5 text-zinc-400" />
+                          <span className="truncate max-w-[80px]">
+                            {tasks.find((p) => p.id === note.parent_id)?.title || (isEn ? 'Parent' : 'Родитель')}
+                          </span>
+                        </span>
+                      )}
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={(e) => handleTogglePin(note, e)}
-                      className={`p-1.5 rounded-full transition-all shrink-0 cursor-pointer ${
-                        isPinned
-                          ? 'text-amber-500 bg-amber-100/70 dark:bg-amber-950/60'
-                          : 'text-zinc-400 opacity-0 group-hover:opacity-100 hover:text-amber-500 hover:bg-zinc-100 dark:hover:bg-zinc-800'
-                      }`}
-                      title={isPinned ? (isEn ? 'Unpin note' : 'Открепить заметку') : (isEn ? 'Pin note (up to 4)' : 'Закрепить заметку (до 4)')}
-                    >
-                      <Pin className={`w-3.5 h-3.5 ${isPinned ? 'fill-amber-500' : ''}`} />
-                    </button>
+                    {!note.parent_id && (
+                      <button
+                        type="button"
+                        onClick={(e) => handleTogglePin(note, e)}
+                        className={`p-1.5 rounded-full transition-all shrink-0 cursor-pointer ${
+                          isPinned
+                            ? 'text-amber-500 bg-amber-100/70 dark:bg-amber-950/60'
+                            : 'text-zinc-400 opacity-0 group-hover:opacity-100 hover:text-amber-500 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                        }`}
+                        title={isPinned ? (isEn ? 'Unpin note' : 'Открепить заметку') : (isEn ? 'Pin note (up to 4)' : 'Закрепить заметку (до 4)')}
+                      >
+                        <Pin className={`w-3.5 h-3.5 ${isPinned ? 'fill-amber-500' : ''}`} />
+                      </button>
+                    )}
                   </div>
 
                   {note.notes ? (
@@ -817,12 +1283,12 @@ export const NotesView: React.FC<NotesViewProps> = ({
                   </div>
                   <div className="flex items-center space-x-1">
                     <span className="text-[10px] text-zinc-400 opacity-0 group-hover:opacity-100 transition-opacity font-medium mr-1">
-                      {isEn ? 'Open →' : 'Открыть →'}
+                      {isEn ? 'Open' : 'Открыть'}
                     </span>
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
-                        setNoteToDelete(note);
+                        handleRequestDeleteNote(note);
                       }}
                       className="p-1.5 rounded-full text-zinc-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
                       title={t.notesDeleteTrash}
@@ -839,7 +1305,7 @@ export const NotesView: React.FC<NotesViewProps> = ({
         /* Режим списка (List) */
         <div className="space-y-2">
           {sortedNotes.map((note, idx) => {
-            const isPinned = Boolean(note.is_pinned);
+            const isPinned = !note.parent_id && Boolean(note.is_pinned);
 
             return (
               <div
@@ -878,7 +1344,10 @@ export const NotesView: React.FC<NotesViewProps> = ({
                     await handleReorderNotes(sourceId, note.id);
                   }
                 }}
-                onClick={() => handleOpenNote(note)}
+                onClick={(e) => {
+                  if (e.button !== 0) return;
+                  handleOpenNote(note);
+                }}
                 onContextMenu={(e) => handleNoteContextMenu(e, note)}
                 className={`px-4 py-3 bg-white dark:bg-[#222222] rounded-2xl border shadow-xs hover:shadow-md transition-all flex items-center justify-between group cursor-pointer ${
                   draggingNoteId === note.id ? 'opacity-40 scale-[0.99]' : ''
@@ -903,6 +1372,14 @@ export const NotesView: React.FC<NotesViewProps> = ({
                     <h4 className="text-sm font-bold text-zinc-900 dark:text-zinc-100 group-hover:text-zinc-600 dark:group-hover:text-zinc-300 transition-colors truncate shrink-0 max-w-[280px] sm:max-w-[360px]">
                       {note.title}
                     </h4>
+                    {note.parent_id && (
+                      <span className="shrink-0 text-[10px] font-semibold text-zinc-600 dark:text-zinc-300 bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 px-1.5 py-0.5 rounded-md flex items-center space-x-1">
+                        <Folder className="w-2.5 h-2.5 text-zinc-400" />
+                        <span className="truncate max-w-[80px]">
+                          {tasks.find((p) => p.id === note.parent_id)?.title || (isEn ? 'Parent' : 'Родитель')}
+                        </span>
+                      </span>
+                    )}
                     {note.notes && (
                       <MarkdownPreview
                         content={note.notes}
@@ -923,23 +1400,25 @@ export const NotesView: React.FC<NotesViewProps> = ({
                     </span>
                   )}
                   <div className="flex items-center space-x-1">
-                    <button
-                      type="button"
-                      onClick={(e) => handleTogglePin(note, e)}
-                      className={`p-1.5 rounded-full transition-all cursor-pointer ${
-                        isPinned
-                          ? 'text-amber-500 bg-amber-100/70 dark:bg-amber-950/60'
-                          : 'text-zinc-400 opacity-0 group-hover:opacity-100 hover:text-amber-500 hover:bg-zinc-100 dark:hover:bg-zinc-800'
-                      }`}
-                      title={isPinned ? (isEn ? 'Unpin note' : 'Открепить заметку') : (isEn ? 'Pin note (up to 4)' : 'Закрепить заметку (до 4)')}
-                    >
-                      <Pin className={`w-3.5 h-3.5 ${isPinned ? 'fill-amber-500' : ''}`} />
-                    </button>
+                    {!note.parent_id && (
+                      <button
+                        type="button"
+                        onClick={(e) => handleTogglePin(note, e)}
+                        className={`p-1.5 rounded-full transition-all cursor-pointer ${
+                          isPinned
+                            ? 'text-amber-500 bg-amber-100/70 dark:bg-amber-950/60'
+                            : 'text-zinc-400 opacity-0 group-hover:opacity-100 hover:text-amber-500 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                        }`}
+                        title={isPinned ? (isEn ? 'Unpin note' : 'Открепить заметку') : (isEn ? 'Pin note (up to 4)' : 'Закрепить заметку (до 4)')}
+                      >
+                        <Pin className={`w-3.5 h-3.5 ${isPinned ? 'fill-amber-500' : ''}`} />
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        setNoteToDelete(note);
+                        handleRequestDeleteNote(note);
                       }}
                       className="p-1.5 rounded-full text-zinc-400 opacity-0 group-hover:opacity-100 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
                       title={t.notesDeleteTrash}
@@ -953,15 +1432,18 @@ export const NotesView: React.FC<NotesViewProps> = ({
           })}
         </div>
       )}
+    </div>
+  )}
 
       {/* Модальное окно подтверждения удаления */}
       <ConfirmDeleteModal
         isOpen={Boolean(noteToDelete)}
         title={noteToDelete?.title || ''}
-        description="Заметка будет перемещена в раздел «Мусор»."
-        confirmText="Удалить в корзину"
+        description={isEn ? 'The note will be moved to Trash.' : 'Заметка будет перемещена в раздел «Мусор».'}
+        confirmText={isEn ? 'Move to Trash' : 'Удалить в корзину'}
         onClose={() => setNoteToDelete(null)}
         onConfirm={handleConfirmDelete}
+        language={language}
       />
 
       {/* Модальное окно предупреждения о лимите закреплений */}
@@ -982,9 +1464,69 @@ export const NotesView: React.FC<NotesViewProps> = ({
         onOpen={handleOpenNote}
         onTogglePin={handleTogglePin}
         onCopy={handleCopyNoteFromList}
-        onDelete={(note) => setNoteToDelete(note)}
+        onMove={(note) => setPageToMove(note)}
+        onDelete={(note) => handleRequestDeleteNote(note)}
         language={language}
       />
-    </div>
+
+      {/* Модальное окно создания подстраницы */}
+      <CreateSubpageModal
+        isOpen={createSubpageOpen}
+        initialTitle={createSubpageContext.selectedText || ''}
+        onClose={() => {
+          setCreateSubpageOpen(false);
+          setCreateSubpageContext({});
+        }}
+        onCreate={handleCreateSubpage}
+        language={language}
+      />
+
+      {/* Модальное окно перемещения страницы */}
+      {pageToMove && (
+        <MovePageModal
+          page={pageToMove}
+          allPages={noteItems}
+          isOpen={Boolean(pageToMove)}
+          onClose={() => setPageToMove(null)}
+          onMove={handleMovePage}
+          language={language}
+        />
+      )}
+
+      {/* Модальное окно удаления страницы с дочерними страницами */}
+      {pageWithChildrenToDelete && (
+        <DeletePageModal
+          page={pageWithChildrenToDelete}
+          childCount={tasks.filter((t) => t.parent_id === pageWithChildrenToDelete.id && t.destination === 'notes' && !t.deleted_at).length}
+          isOpen={Boolean(pageWithChildrenToDelete)}
+          onClose={() => setPageWithChildrenToDelete(null)}
+          onDeleteHierarchy={() => handleDeleteHierarchy(pageWithChildrenToDelete)}
+          onDeletePromoteChildren={() => handleDeletePromoteChildren(pageWithChildrenToDelete)}
+          language={language}
+        />
+      )}
+
+      {/* Контекстное меню для дочерних страниц (из инлайн-ссылки или нижнего списка) */}
+      {pageContextMenu && (
+        <PageContextMenu
+          x={pageContextMenu.x}
+          y={pageContextMenu.y}
+          pageId={pageContextMenu.page.id}
+          pageTitle={pageContextMenu.page.title}
+          isOpen={Boolean(pageContextMenu)}
+          onClose={() => setPageContextMenu(null)}
+          onOpenPage={handleOpenPage}
+          onMovePage={(id) => {
+            const target = tasks.find((t) => t.id === id);
+            if (target) setPageToMove(target);
+          }}
+          onDeletePage={(id) => {
+            const target = tasks.find((t) => t.id === id) || pageContextMenu.page;
+            if (target) handleRequestDeleteNote(target);
+          }}
+          language={language}
+        />
+      )}
+    </>
   );
 };

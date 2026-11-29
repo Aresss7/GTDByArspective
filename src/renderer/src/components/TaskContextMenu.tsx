@@ -13,6 +13,7 @@ import {
   Play
 } from 'lucide-react';
 import { Task, TaskDestination } from '@shared/types';
+import { Language } from '../i18n/translations';
 
 interface TaskContextMenuProps {
   task: Task | null;
@@ -23,6 +24,7 @@ interface TaskContextMenuProps {
   onToggleStatus: (task: Task) => void;
   onProcess?: (task: Task) => void;
   onMoveToDestination?: (task: Task, destination: TaskDestination) => void;
+  language?: Language;
 }
 
 export const TaskContextMenu: React.FC<TaskContextMenuProps> = ({
@@ -34,7 +36,9 @@ export const TaskContextMenu: React.FC<TaskContextMenuProps> = ({
   onToggleStatus,
   onProcess,
   onMoveToDestination,
+  language,
 }) => {
+  const isEn = (language || (typeof localStorage !== 'undefined' ? localStorage.getItem('gtd-language') : 'ru')) === 'en';
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -71,13 +75,13 @@ export const TaskContextMenu: React.FC<TaskContextMenuProps> = ({
   const y = Math.min(position.y, window.innerHeight - menuHeight - 10);
 
   const allDestinations: { id: TaskDestination; label: string; icon: any }[] = [
-    { id: 'next_actions', label: 'Текущие действия', icon: CheckSquare },
-    { id: 'inbox', label: 'Корзина ГТД', icon: Inbox },
-    { id: 'calendar', label: 'Календарь (на сегодня)', icon: Calendar },
-    { id: 'waiting_for', label: 'Делегированные', icon: UserCheck },
-    { id: 'someday', label: 'Когда-нибудь потом', icon: Clock },
-    { id: 'notes', label: 'Заметки', icon: FileText },
-    { id: 'trash', label: 'Мусор', icon: Trash2 },
+    { id: 'next_actions', label: isEn ? 'Next Actions' : 'Текущие действия', icon: CheckSquare },
+    { id: 'inbox', label: isEn ? 'GTD Inbox' : 'Корзина ГТД', icon: Inbox },
+    { id: 'calendar', label: isEn ? 'Calendar (today)' : 'Календарь (на сегодня)', icon: Calendar },
+    { id: 'waiting_for', label: isEn ? 'Delegated' : 'Делегированные', icon: UserCheck },
+    { id: 'someday', label: isEn ? 'Someday / Maybe' : 'Когда-нибудь потом', icon: Clock },
+    { id: 'notes', label: isEn ? 'Notes' : 'Заметки', icon: FileText },
+    { id: 'trash', label: isEn ? 'Trash' : 'Мусор', icon: Trash2 },
   ];
 
   return (
@@ -105,7 +109,7 @@ export const TaskContextMenu: React.FC<TaskContextMenuProps> = ({
             className="w-full px-3.5 py-2 flex items-center space-x-2.5 hover:bg-zinc-100 dark:hover:bg-[#2c2c2c] transition-colors text-left cursor-pointer font-bold text-zinc-900 dark:text-zinc-100"
           >
             <Play className="w-3.5 h-3.5 text-zinc-800 dark:text-zinc-200 fill-current" />
-            <span>Разобрать по алгоритму ГТД</span>
+            <span>{isEn ? 'Process with GTD wizard' : 'Разобрать по алгоритму ГТД'}</span>
           </button>
         )}
 
@@ -118,7 +122,7 @@ export const TaskContextMenu: React.FC<TaskContextMenuProps> = ({
           className="w-full px-3.5 py-2 flex items-center space-x-2.5 hover:bg-zinc-100 dark:hover:bg-[#2c2c2c] transition-colors text-left cursor-pointer font-medium"
         >
           <Edit3 className="w-4 h-4 text-zinc-600 dark:text-zinc-300" />
-          <span>Редактировать задачу</span>
+          <span>{isEn ? 'Edit task' : 'Редактировать задачу'}</span>
         </button>
 
         {/* Выполнить / Вернуть в работу */}
@@ -132,23 +136,21 @@ export const TaskContextMenu: React.FC<TaskContextMenuProps> = ({
           {task.status === 'completed' ? (
             <>
               <RotateCcw className="w-4 h-4 text-zinc-600 dark:text-zinc-300" />
-              <span>Вернуть в работу</span>
+              <span>{isEn ? 'Restore to active' : 'Вернуть в работу'}</span>
             </>
           ) : (
             <>
               <CheckCircle2 className="w-4 h-4 text-zinc-600 dark:text-zinc-300" />
-              <span>Отметить выполненной</span>
+              <span>{isEn ? 'Mark as completed' : 'Отметить выполненной'}</span>
             </>
           )}
         </button>
-
-
 
         {/* Полное перемещение во все разделы ГТД */}
         {onMoveToDestination && (
           <div className="border-t border-b border-zinc-100 dark:border-zinc-800 my-1 py-1">
             <span className="px-3.5 py-0.5 text-[10px] font-bold text-zinc-400 uppercase tracking-wider block">
-              Переместить в раздел:
+              {isEn ? 'Move to section:' : 'Переместить в раздел:'}
             </span>
             {allDestinations.map((dest) => {
               if (dest.id === task.destination) return null;
@@ -179,7 +181,7 @@ export const TaskContextMenu: React.FC<TaskContextMenuProps> = ({
           className="w-full px-3.5 py-2 flex items-center space-x-2.5 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors text-left cursor-pointer font-medium"
         >
           <Trash2 className="w-4 h-4" />
-          <span>Переместить в Мусор</span>
+          <span>{isEn ? 'Move to Trash' : 'Переместить в Мусор'}</span>
         </button>
       </div>
     </div>

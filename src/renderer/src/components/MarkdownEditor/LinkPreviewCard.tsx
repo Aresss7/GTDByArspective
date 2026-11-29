@@ -1,18 +1,23 @@
 import React, { useState, useEffect } from 'react';
 import { ExternalLink, Globe, Trash2, Edit3, Loader2 } from 'lucide-react';
 import { LinkPreviewData } from '@shared/types';
+import { Language } from '../../i18n/translations';
 
 interface LinkPreviewCardProps {
   url: string;
   onRemoveCard?: () => void;
   onOpenEdit?: () => void;
+  language?: Language;
 }
 
 export const LinkPreviewCard: React.FC<LinkPreviewCardProps> = ({
   url,
   onRemoveCard,
   onOpenEdit,
+  language,
 }) => {
+  const currentLang = language || (typeof localStorage !== 'undefined' ? (localStorage.getItem('gtd-language') as Language) : 'ru') || 'ru';
+  const isEn = currentLang === 'en';
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<LinkPreviewData | null>(null);
   const [imageError, setImageError] = useState(false);
@@ -64,7 +69,7 @@ export const LinkPreviewCard: React.FC<LinkPreviewCardProps> = ({
     return (
       <div className="my-3 p-3.5 border border-zinc-200 dark:border-zinc-800 rounded-2xl bg-zinc-50/50 dark:bg-[#1a1a1a] flex items-center space-x-3 text-xs text-zinc-400">
         <Loader2 className="w-4 h-4 animate-spin text-emerald-500" />
-        <span>Загрузка предпросмотра ссылки {domain}...</span>
+        <span>{isEn ? `Loading link preview for ${domain}...` : `Загрузка предпросмотра ссылки ${domain}...`}</span>
       </div>
     );
   }
@@ -108,7 +113,7 @@ export const LinkPreviewCard: React.FC<LinkPreviewCardProps> = ({
 
         <div className="flex items-center justify-between pt-1">
           <span className="text-[10px] text-zinc-400 group-hover:text-emerald-500 flex items-center space-x-1 transition-colors">
-            <span>Открыть в браузере</span>
+            <span>{isEn ? 'Open in browser' : 'Открыть в браузере'}</span>
             <ExternalLink className="w-3 h-3" />
           </span>
 
@@ -120,7 +125,7 @@ export const LinkPreviewCard: React.FC<LinkPreviewCardProps> = ({
               <button
                 type="button"
                 onClick={onOpenEdit}
-                title="Редактировать ссылку"
+                title={isEn ? 'Edit link' : 'Редактировать ссылку'}
                 className="p-1 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 transition-colors"
               >
                 <Edit3 className="w-3.5 h-3.5" />
@@ -130,7 +135,7 @@ export const LinkPreviewCard: React.FC<LinkPreviewCardProps> = ({
               <button
                 type="button"
                 onClick={onRemoveCard}
-                title="Удалить карточку предпросмотра"
+                title={isEn ? 'Delete preview card' : 'Удалить карточку предпросмотра'}
                 className="p-1 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/40 text-zinc-400 hover:text-rose-600 dark:hover:text-rose-400 transition-colors"
               >
                 <Trash2 className="w-3.5 h-3.5" />

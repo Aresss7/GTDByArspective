@@ -2,8 +2,11 @@ import React, { useRef, useImperativeHandle, forwardRef, useState, useEffect, us
 import { NoteContextMenu } from './NoteContextMenu';
 import { LinkModal } from './LinkModal';
 import { LinkPreviewCard } from './LinkPreviewCard';
+import { ChildPagesBlock } from '../ChildPagesBlock';
 import { extractLinkUrls } from './urlExtractor';
+import { Task } from '@shared/types';
 import { Language } from '../../i18n/translations';
+import { useToast } from '../ToastNotification';
 
 export interface SourceEditorRef {
   getValue: () => string;
@@ -12,6 +15,7 @@ export interface SourceEditorRef {
   getSelection: () => { start: number; end: number };
   undo: () => void;
   redo: () => void;
+  insertPageLink: (pageId: string, title: string, pos?: number, range?: { from: number; to: number }) => void;
 }
 
 interface SourceEditorProps {
@@ -23,6 +27,11 @@ interface SourceEditorProps {
   activeMatchIndex?: number;
   isFullscreen?: boolean;
   language?: Language;
+  childPages?: Task[];
+  onOpenPage?: (pageId: string) => void;
+  onRequestCreatePageAtPos?: (pos: number, selectedText?: string, range?: { from: number; to: number }) => void;
+  onCreateChildPage?: () => void;
+  onPageContextMenu?: (e: React.MouseEvent, page: Task) => void;
 }
 
 export const SourceEditor = forwardRef<SourceEditorRef, SourceEditorProps>(({
@@ -33,9 +42,16 @@ export const SourceEditor = forwardRef<SourceEditorRef, SourceEditorProps>(({
   searchTerm,
   activeMatchIndex,
   isFullscreen = false,
-  language = 'ru',
+  language,
+  childPages,
+  onOpenPage,
+  onRequestCreatePageAtPos,
+  onCreateChildPage,
+  onPageContextMenu,
 }, ref) => {
-  const isEn = language === 'en';
+  const currentLang = language || (typeof localStorage !== 'undefined' ? (localStorage.getItem('gtd-language') as Language) : 'ru') || 'ru';
+  const isEn = currentLang === 'en';
+  const { showToast } = useToast();
   const defaultPlaceholder = isEn ? 'Enter text in Markdown format...' : 'Введите текст в формате Markdown...';
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; isOpen: boolean }>({
@@ -43,6 +59,11 @@ export const SourceEditor = forwardRef<SourceEditorRef, SourceEditorProps>(({
     y: 0,
     isOpen: false,
   });
+  const [contextMenuPos, setContextMenuPos] = useState<number>(0);
+  const [selectedTextContext, setSelectedTextContext] = useState<{
+    text?: string;
+    range?: { from: number; to: number };
+  }>({});
   const [linkModal, setLinkModal] = useState<{ isOpen: boolean; initialUrl: string; initialText: string }>({
     isOpen: false,
     initialUrl: '',
@@ -68,6 +89,26 @@ export const SourceEditor = forwardRef<SourceEditorRef, SourceEditorProps>(({
     redo: () => {
       textareaRef.current?.focus();
       document.execCommand('redo');
+    },
+    insertPageLink: (pageId: string, title: string, pos?: number, range?: { from: number; to: number }) => {
+      const el = textareaRef.current;
+      if (!el) return;
+      const linkText = `[${title}](page://${pageId}) `;
+      let nextVal = '';
+      let nextCursor = 0;
+      if (range && range.to > range.from) {
+        nextVal = value.slice(0, range.from) + linkText + value.slice(range.to);
+        nextCursor = range.from + linkText.length;
+      } else {
+        const insertIndex = typeof pos === 'number' ? pos : el.selectionStart;
+        nextVal = value.slice(0, insertIndex) + linkText + value.slice(insertIndex);
+        nextCursor = insertIndex + linkText.length;
+      }
+      onChange(nextVal);
+      setTimeout(() => {
+        el.focus();
+        el.setSelectionRange(nextCursor, nextCursor);
+      }, 0);
     },
   }));
 
@@ -95,6 +136,18 @@ export const SourceEditor = forwardRef<SourceEditorRef, SourceEditorProps>(({
   // Context Menu opener
   const handleContextMenu = (e: React.MouseEvent) => {
     e.preventDefault();
+    const el = textareaRef.current;
+    let selText = '';
+    let selRange: { from: number; to: number } | undefined = undefined;
+    if (el && el.selectionStart !== el.selectionEnd) {
+      selText = el.value.substring(el.selectionStart, el.selectionEnd).trim();
+      if (selText) {
+        selRange = { from: el.selectionStart, to: el.selectionEnd };
+      }
+    }
+    const pos = el ? el.selectionStart : 0;
+    setContextMenuPos(pos);
+    setSelectedTextContext({ text: selText, range: selRange });
     setContextMenu({
       x: e.clientX,
       y: e.clientY,
@@ -256,13 +309,13 @@ export const SourceEditor = forwardRef<SourceEditorRef, SourceEditorProps>(({
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
       if (e.key === 'b' || e.key === 'B') {
         e.preventDefault();
-        wrapSelection('**', '**', 'жирный текст');
+        wrapSelection('**', '**', isEn ? 'bold text' : 'жирный текст');
       } else if (e.key === 'i' || e.key === 'I') {
         e.preventDefault();
-        wrapSelection('*', '*', 'курсив');
+        wrapSelection('*', '*', isEn ? 'italic' : 'курсив');
       } else if (e.key === 'u' || e.key === 'U') {
         e.preventDefault();
-        wrapSelection('<u>', '</u>', 'подчёркнутый текст');
+        wrapSelection('<u>', '</u>', isEn ? 'underlined text' : 'подчёркнутый текст');
       } else if (e.key === 'k' || e.key === 'K') {
         e.preventDefault();
         handleOpenLinkModal();
@@ -300,29 +353,55 @@ export const SourceEditor = forwardRef<SourceEditorRef, SourceEditorProps>(({
     }, 0);
   };
 
-  const handleInsertFootnote = () => {
+  const discoveredUrls = useMemo(() => extractLinkUrls(value), [value]);
+
+  // Проверка, находится ли курсор внутри блока кода ``` ... ```
+  const isInsideCodeBlock = useMemo(() => {
+    const el = textareaRef.current;
+    if (!el) return false;
+    const pos = el.selectionStart || 0;
+    const before = value.slice(0, pos);
+    const count = (before.match(/```/g) || []).length;
+    return count % 2 === 1;
+  }, [value, contextMenu.isOpen]);
+
+  // Копирование текста блока кода без бэктиков ```
+  const handleCopyCodeBlock = () => {
     const el = textareaRef.current;
     if (!el) return;
-    const start = el.selectionStart;
-    const val = el.value;
-    
-    // Find highest footnote index
-    const matches = Array.from(val.matchAll(/\[\^(\d+)\]/g));
-    const nextNum = matches.length > 0 
-      ? Math.max(...matches.map(m => parseInt(m[1], 10))) + 1 
-      : 1;
+    const text = el.value;
+    const selStart = el.selectionStart || 0;
+    const selEnd = el.selectionEnd || 0;
 
-    const refTag = `[^${nextNum}]`;
-    const noteDefinition = `\n\n[^${nextNum}]: Описание сноски`;
-    const nextVal = val.substring(0, start) + refTag + val.substring(start) + noteDefinition;
-    onChange(nextVal);
-    setTimeout(() => {
-      el.focus();
-      el.setSelectionRange(start + refTag.length, start + refTag.length);
-    }, 0);
+    // Если выделена часть — копируем именно эту выделенную часть
+    if (selEnd > selStart) {
+      const selText = text.slice(selStart, selEnd);
+      const cleaned = selText
+        .replace(/^```[a-zA-Z0-9_\-]*\r?\n?/, '')
+        .replace(/\r?\n?```$/, '');
+      if (cleaned && navigator.clipboard) {
+        navigator.clipboard.writeText(cleaned);
+        showToast(isEn ? 'Copied' : 'Скопировано', 'success');
+        return;
+      }
+    }
+
+    // Иначе копируем весь окружающий блок кода целиком
+    const beforeText = text.slice(0, selStart);
+    const afterText = text.slice(selStart);
+    const startIdx = beforeText.lastIndexOf('```');
+    const endOffset = afterText.indexOf('```');
+    if (startIdx !== -1 && endOffset !== -1) {
+      const blockContent = text.slice(startIdx, selStart + endOffset + 3);
+      const cleaned = blockContent
+        .replace(/^```[a-zA-Z0-9_\-]*\r?\n?/, '')
+        .replace(/\r?\n?```$/, '');
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText(cleaned);
+        showToast(isEn ? 'Copied' : 'Скопировано', 'success');
+      }
+    }
   };
-
-  const discoveredUrls = useMemo(() => extractLinkUrls(value), [value]);
 
   return (
     <div className={`relative w-full ${isFullscreen ? 'h-full flex-1 flex flex-col min-h-0' : ''}`}>
@@ -356,6 +435,17 @@ export const SourceEditor = forwardRef<SourceEditorRef, SourceEditorProps>(({
         </div>
       )}
 
+      {/* Child Pages Block directly below discoveredUrls link previews */}
+      {childPages && childPages.length > 0 && (
+        <ChildPagesBlock
+          pages={childPages}
+          onOpenPage={(id) => onOpenPage?.(id)}
+          onCreatePage={() => onCreateChildPage?.()}
+          onPageContextMenu={(e, p) => onPageContextMenu?.(e, p)}
+          language={language}
+        />
+      )}
+
       <NoteContextMenu
         x={contextMenu.x}
         y={contextMenu.y}
@@ -363,6 +453,9 @@ export const SourceEditor = forwardRef<SourceEditorRef, SourceEditorProps>(({
         onClose={() => setContextMenu((prev) => ({ ...prev, isOpen: false }))}
         isVisualMode={false}
         hasSelection={Boolean(textareaRef.current && textareaRef.current.selectionStart !== textareaRef.current.selectionEnd)}
+        activeFormats={{
+          codeBlock: isInsideCodeBlock,
+        }}
         onToggleBold={() => wrapSelection('**', '**', isEn ? 'bold text' : 'жирный текст')}
         onToggleItalic={() => wrapSelection('*', '*', isEn ? 'italic' : 'курсив')}
         onToggleStrike={() => wrapSelection('~~', '~~', isEn ? 'strikethrough text' : 'зачёркнутый текст')}
@@ -372,14 +465,25 @@ export const SourceEditor = forwardRef<SourceEditorRef, SourceEditorProps>(({
         onSetParagraph={() => prefixLines('')}
         onToggleBlockquote={() => prefixLines('>')}
         onToggleCodeBlock={() => wrapSelection('```\n', '\n```', isEn ? 'code' : 'код')}
+        onCopyCodeBlock={handleCopyCodeBlock}
         onToggleTaskList={() => prefixLines('- [ ]')}
         onToggleBulletList={() => prefixLines('-')}
         onToggleOrderedList={() => prefixLines('1.')}
         onInsertHorizontalRule={() => wrapSelection('\n---\n', '')}
         onInsertOrEditLink={handleOpenLinkModal}
-        onInsertFootnote={handleInsertFootnote}
         onUndo={() => document.execCommand('undo')}
         onRedo={() => document.execCommand('redo')}
+        onNewPageHere={
+          onRequestCreatePageAtPos
+            ? () => {
+                onRequestCreatePageAtPos(
+                  contextMenuPos,
+                  selectedTextContext.text,
+                  selectedTextContext.range
+                );
+              }
+            : undefined
+        }
         onSelectTextColor={(color) => wrapSelection(`<span style="color: ${color}">`, '</span>', isEn ? 'text' : 'текст')}
         onSelectBgColor={(bgColor) => wrapSelection(`<mark style="background-color: ${bgColor}">`, '</mark>', isEn ? 'text' : 'текст')}
         language={language}

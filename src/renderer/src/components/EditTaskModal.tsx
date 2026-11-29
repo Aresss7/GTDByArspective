@@ -96,7 +96,7 @@ export const EditTaskModal: React.FC<EditTaskModalProps> = ({
     if (!title.trim() || isSubmitting) return;
 
     if (destination === 'calendar' && (!scheduledDate || scheduledDate < todayStr)) {
-      alert('Для задач календаря необходимо указать дату выполнения (сегодня или позже).');
+      alert(isEn ? 'For calendar tasks, a scheduled date is required (today or later).' : 'Для задач календаря необходимо указать дату выполнения (сегодня или позже).');
       return;
     }
 
@@ -138,12 +138,12 @@ export const EditTaskModal: React.FC<EditTaskModalProps> = ({
   };
 
   const destinationOptions = [
-    { id: 'next_actions', label: 'Текущие действия', icon: CheckSquare },
-    { id: 'inbox', label: 'Корзина ГТД', icon: Inbox },
-    { id: 'calendar', label: 'Календарь', icon: Calendar },
-    { id: 'waiting_for', label: 'Делегированные', icon: UserCheck },
-    { id: 'someday', label: 'Когда-нибудь потом', icon: Clock },
-    { id: 'notes', label: 'Заметки', icon: FileText },
+    { id: 'next_actions', label: isEn ? 'Next Actions' : 'Текущие действия', icon: CheckSquare },
+    { id: 'inbox', label: isEn ? 'GTD Inbox' : 'Корзина ГТД', icon: Inbox },
+    { id: 'calendar', label: isEn ? 'Calendar' : 'Календарь', icon: Calendar },
+    { id: 'waiting_for', label: isEn ? 'Delegated' : 'Делегированные', icon: UserCheck },
+    { id: 'someday', label: isEn ? 'Someday / Maybe' : 'Когда-нибудь потом', icon: Clock },
+    { id: 'notes', label: isEn ? 'Notes' : 'Заметки', icon: FileText },
   ];
 
   return (
@@ -155,9 +155,9 @@ export const EditTaskModal: React.FC<EditTaskModalProps> = ({
         {/* Заголовок */}
         <div className="flex items-center justify-between px-6 pt-5 pb-3 border-b border-zinc-100 dark:border-zinc-800 shrink-0">
           <div>
-            <h2 className="text-lg font-bold tracking-tight">Редактирование задачи</h2>
+            <h2 className="text-lg font-bold tracking-tight">{isEn ? 'Edit Task' : 'Редактирование задачи'}</h2>
             <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-              Изменение параметров и назначения дела
+              {isEn ? 'Modify task parameters and destination' : 'Изменение параметров и назначения дела'}
             </p>
           </div>
           <button
@@ -173,7 +173,7 @@ export const EditTaskModal: React.FC<EditTaskModalProps> = ({
           {/* Название */}
           <div>
             <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-1.5">
-              Название <span className="text-zinc-400">*</span>
+              {isEn ? 'Title' : 'Название'} <span className="text-zinc-400">*</span>
             </label>
             <input
               type="text"
@@ -190,10 +190,10 @@ export const EditTaskModal: React.FC<EditTaskModalProps> = ({
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                {destination === 'notes' ? 'Текст заметки' : 'Описание / Контекст'}
+                {destination === 'notes' ? (isEn ? 'Note Content' : 'Текст заметки') : (isEn ? 'Description / Context' : 'Описание / Контекст')}
               </label>
               <span className="text-[11px] text-zinc-400">
-                {destination === 'notes' ? 'Справочный материал' : 'План, детали или ссылки'}
+                {destination === 'notes' ? (isEn ? 'Reference material' : 'Справочный материал') : (isEn ? 'Plan, details, or links' : 'План, детали или ссылки')}
               </span>
             </div>
             <textarea
@@ -203,8 +203,8 @@ export const EditTaskModal: React.FC<EditTaskModalProps> = ({
               onKeyDown={handleCtrlEnter}
               placeholder={
                 destination === 'notes'
-                  ? 'Введите текст заметки, мысли, полезные ссылки...'
-                  : '1. Детали или примерный план действий...\n2. Ссылки, критерии, контекст...'
+                  ? (isEn ? 'Enter note text, thoughts, helpful links...' : 'Введите текст заметки, мысли, полезные ссылки...')
+                  : (isEn ? '1. Details or action plan...\n2. Links, criteria, context...' : '1. Детали или примерный план действий...\n2. Ссылки, критерии, контекст...')
               }
               className="w-full px-4 py-3 rounded-2xl bg-zinc-100 dark:bg-[#222222] border border-zinc-200 dark:border-zinc-700 text-xs focus:outline-none focus:border-zinc-500 dark:focus:border-zinc-500 text-zinc-900 dark:text-zinc-100 resize-y min-h-[90px] leading-relaxed font-sans"
             />
@@ -213,7 +213,7 @@ export const EditTaskModal: React.FC<EditTaskModalProps> = ({
           {/* Место назначения */}
           <div>
             <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-2">
-              Место назначения
+              {isEn ? 'Destination' : 'Место назначения'}
             </label>
             <div className="grid grid-cols-2 gap-2 text-xs">
               {destinationOptions.map((opt) => {
@@ -250,23 +250,25 @@ export const EditTaskModal: React.FC<EditTaskModalProps> = ({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
-                    Дата выполнения <span className="text-zinc-400">*</span>
+                    {isEn ? 'Due date' : 'Дата выполнения'} <span className="text-zinc-400">*</span>
                   </label>
                   <CustomDatePicker
                     value={scheduledDate}
                     onChange={setScheduledDate}
                     minDate={todayStr}
-                    placeholder="Выберите дату"
+                    placeholder={isEn ? 'Select date' : 'Выберите дату'}
                     required
+                    language={language}
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
-                    Время
+                    {isEn ? 'Time' : 'Время'}
                   </label>
                   <CustomTimePicker
                     value={scheduledTime}
                     onChange={setScheduledTime}
+                    language={language}
                   />
                 </div>
               </div>
@@ -285,50 +287,52 @@ export const EditTaskModal: React.FC<EditTaskModalProps> = ({
             <div className="p-4 bg-zinc-50 dark:bg-[#222222] rounded-2xl border border-zinc-200 dark:border-zinc-700 space-y-3 text-xs">
               <div>
                 <label className="block font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
-                  Кому поручено дело? <span className="text-zinc-400">*</span>
+                  {isEn ? 'Who is assigned?' : 'Кому поручено дело?'} <span className="text-zinc-400">*</span>
                 </label>
                 <input
                   type="text"
                   required
                   value={delegatedTo}
                   onChange={(e) => setDelegatedTo(e.target.value)}
-                  placeholder="Имя, контакт или коллега..."
+                  placeholder={isEn ? 'Name, contact or colleague...' : 'Имя, контакт или коллега...'}
                   className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#191919] border border-zinc-300 dark:border-zinc-600 text-xs text-zinc-900 dark:text-zinc-100"
                 />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
-                    Дата от (начала)
+                    {isEn ? 'Start date' : 'Дата от (начала)'}
                   </label>
                   <CustomDatePicker
                     value={delegatedDate}
                     onChange={setDelegatedDate}
-                    placeholder="Дата от"
+                    placeholder={isEn ? 'Start date' : 'Дата от'}
+                    language={language}
                   />
                 </div>
                 <div>
                   <label className="block font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
-                    Дата проверки
+                    {isEn ? 'Review date' : 'Дата проверки'}
                   </label>
                   <CustomDatePicker
                     value={checkDate}
                     onChange={setCheckDate}
                     minDate={todayStr}
-                    placeholder="Дата проверки"
+                    placeholder={isEn ? 'Review date' : 'Дата проверки'}
                     align="right"
+                    language={language}
                   />
                 </div>
               </div>
               <div>
                 <label className="block font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
-                  Ожидаемый результат
+                  {isEn ? 'Expected result' : 'Ожидаемый результат'}
                 </label>
                 <input
                   type="text"
                   value={waitingFor}
                   onChange={(e) => setWaitingFor(e.target.value)}
-                  placeholder="Что ожидается..."
+                  placeholder={isEn ? 'What is expected...' : 'Что ожидается...'}
                   className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#191919] border border-zinc-300 dark:border-zinc-600 text-xs text-zinc-900 dark:text-zinc-100"
                 />
               </div>
@@ -362,7 +366,7 @@ export const EditTaskModal: React.FC<EditTaskModalProps> = ({
                 className="px-4 py-2 rounded-full text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors flex items-center space-x-1 cursor-pointer"
               >
                 <Trash2 className="w-4 h-4" />
-                <span>Удалить</span>
+                <span>{isEn ? 'Delete' : 'Удалить'}</span>
               </button>
             ) : <div />}
 
@@ -372,7 +376,7 @@ export const EditTaskModal: React.FC<EditTaskModalProps> = ({
                 onClick={onClose}
                 className="px-5 py-2.5 rounded-full text-xs font-semibold text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
               >
-                Отмена
+                {isEn ? 'Cancel' : 'Отмена'}
               </button>
               <button
                 type="button"
@@ -380,7 +384,7 @@ export const EditTaskModal: React.FC<EditTaskModalProps> = ({
                 disabled={isSubmitting || !title.trim()}
                 className="px-6 py-2.5 rounded-full bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:hover:bg-zinc-200 text-white dark:text-zinc-900 text-xs font-bold shadow-sm transition-all active:scale-95 disabled:opacity-40 cursor-pointer"
               >
-                Сохранить
+                {isEn ? 'Save' : 'Сохранить'}
               </button>
             </div>
           </div>
@@ -393,6 +397,7 @@ export const EditTaskModal: React.FC<EditTaskModalProps> = ({
         isPermanent={false}
         onClose={() => setIsConfirmDeleteOpen(false)}
         onConfirm={handleConfirmDelete}
+        language={language}
       />
     </div>
   );

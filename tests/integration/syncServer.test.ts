@@ -147,6 +147,86 @@ describe('SyncServer HTTP API Integration Tests', () => {
     expect(receivedServerTask.title).toBe('Подготовить отчёт по проекту');
   });
 
+  it('should preserve Cyrillic text and UTF-8 characters without question marks even when payload is streamed in split chunks', async () => {
+    const session = await syncServer.createPairingSession();
+    const pairRes = await fetch(`http://127.0.0.1:${testPort}/api/v1/pair`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        pinCode: session.pinCode,
+        deviceName: 'Cyrillic Stream Test Phone',
+      }),
+    });
+    const { authToken } = await pairRes.json();
+
+    const taskRepo = new TaskRepository(initDatabase(testDbPath));
+    const cyrillicTaskId = 'task-cyrillic-test-1';
+    const cyrillicTitle = 'Тестовая заметка с русским текстом: Проверка кодировки UTF-8';
+    const cyrillicNotes = 'Длинный текст заметки: съешь ещё этих мягких французских булок, да выпей чаю. ' +
+      'Спецсимволы: «ёлка», — тире, 100%, №45, • маркер, → стрелка. ' +
+      'Повторение текста для проверки буфера: '.repeat(10);
+
+    const fullPayload = JSON.stringify({
+      protocolVersion: 1,
+      lastSyncedAt: null,
+      clientChanges: {
+        tasks: [
+          {
+            id: cyrillicTaskId,
+            title: cyrillicTitle,
+            notes: cyrillicNotes,
+            destination: 'notes',
+            status: 'active',
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          },
+        ],
+        projects: [],
+        tombstones: [],
+      },
+    });
+
+    // Преобразуем в Buffer и специально разбиваем на маленькие кусочки по 17 байт,
+    // чтобы байты двухбайтовых символов UTF-8 гарантированно делились на границах чанков!
+    const buffer = Buffer.from(fullPayload, 'utf-8');
+    const http = await import('http');
+
+    await new Promise<void>((resolve, reject) => {
+      const req = http.request({
+        hostname: '127.0.0.1',
+        port: testPort,
+        path: '/api/v1/sync',
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Authorization': `Bearer ${authToken}`,
+          'Content-Length': buffer.length,
+        },
+      }, (res) => {
+        expect(res.statusCode).toBe(200);
+        let respData = '';
+        res.on('data', (c) => { respData += c; });
+        res.on('end', () => resolve());
+      });
+
+      req.on('error', reject);
+
+      // Отправляем кусочками по 17 байт
+      const chunkSize = 17;
+      for (let i = 0; i < buffer.length; i += chunkSize) {
+        req.write(buffer.subarray(i, Math.min(i + chunkSize, buffer.length)));
+      }
+      req.end();
+    });
+
+    const savedTask = taskRepo.getById(cyrillicTaskId);
+    expect(savedTask).not.toBeNull();
+    expect(savedTask?.title).toBe(cyrillicTitle);
+    expect(savedTask?.notes).toBe(cyrillicNotes);
+    expect(savedTask?.notes).not.toContain('\uFFFD');
+    expect(savedTask?.notes).not.toContain('???');
+  });
+
   it('should immediately reject sync when device access is revoked', async () => {
     const session = await syncServer.createPairingSession();
     const pairRes = await fetch(`http://127.0.0.1:${testPort}/api/v1/pair`, {

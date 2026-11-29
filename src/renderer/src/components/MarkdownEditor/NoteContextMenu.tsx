@@ -22,7 +22,9 @@ import {
   CheckSquare,
   Palette,
   Highlighter,
-  ChevronRight
+  ChevronRight,
+  Copy,
+  FileText
 } from 'lucide-react';
 import { ColorPickerMenu } from './ColorPickerMenu';
 import { Language } from '../../i18n/translations';
@@ -62,15 +64,16 @@ export interface NoteContextMenuProps {
   onSetParagraph: () => void;
   onToggleBlockquote: () => void;
   onToggleCodeBlock: () => void;
+  onCopyCodeBlock?: () => void;
   onToggleBulletList: () => void;
   onToggleOrderedList: () => void;
   onToggleTaskList?: () => void;
   onInsertHorizontalRule: () => void;
   onInsertOrEditLink: () => void;
   onRemoveLink?: () => void;
-  onInsertFootnote?: () => void;
   onUndo: () => void;
   onRedo: () => void;
+  onNewPageHere?: () => void;
   onSelectTextColor?: (color: string) => void;
   onSelectBgColor?: (bgColor: string) => void;
   activeTextColor?: string | null;
@@ -96,15 +99,16 @@ export const NoteContextMenu: React.FC<NoteContextMenuProps> = ({
   onSetParagraph,
   onToggleBlockquote,
   onToggleCodeBlock,
+  onCopyCodeBlock,
   onToggleBulletList,
   onToggleOrderedList,
   onToggleTaskList,
   onInsertHorizontalRule,
   onInsertOrEditLink,
   onRemoveLink,
-  onInsertFootnote,
   onUndo,
   onRedo,
+  onNewPageHere,
   onSelectTextColor,
   onSelectBgColor,
   activeTextColor,
@@ -357,7 +361,19 @@ export const NoteContextMenu: React.FC<NoteContextMenuProps> = ({
           </>
         )}
 
-        {!q && <div className="my-1 border-t border-zinc-100 dark:border-zinc-800" />}
+        {/* New subpage here */}
+        {onNewPageHere && (
+          <>
+            <div className="space-y-0.5 py-0.5">
+              <Item
+                icon={FileText}
+                label={hasSelection ? (isEn ? 'New page from selection' : 'Создать страницу из выделения') : (isEn ? 'New page here' : 'Новая страница здесь')}
+                onClick={onNewPageHere}
+              />
+            </div>
+            {!q && <div className="my-1 border-t border-zinc-100 dark:border-zinc-800" />}
+          </>
+        )}
 
         {/* Headings */}
         <div className="space-y-0.5">
@@ -377,13 +393,32 @@ export const NoteContextMenu: React.FC<NoteContextMenuProps> = ({
           <Item icon={List} label={isEn ? 'Bullet list' : 'Маркированный список'} active={activeFormats.bulletList} onClick={onToggleBulletList} />
           <Item icon={ListOrdered} label={isEn ? 'Numbered list' : 'Нумерованный список'} active={activeFormats.orderedList} onClick={onToggleOrderedList} />
           <Item icon={Quote} label={isEn ? 'Quote' : 'Цитата'} active={activeFormats.blockquote} onClick={onToggleBlockquote} />
-          <Item icon={FileCode} label={isEn ? 'Code block' : 'Блок кода'} active={activeFormats.codeBlock} onClick={onToggleCodeBlock} />
+          <div className="flex items-center space-x-1">
+            <div className="flex-1 min-w-0">
+              <Item icon={FileCode} label={isEn ? 'Code block' : 'Блок кода'} active={activeFormats.codeBlock} onClick={onToggleCodeBlock} />
+            </div>
+            {activeFormats.codeBlock && onCopyCodeBlock && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onCopyCodeBlock();
+                  onClose();
+                }}
+                className="px-2 py-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-200 text-xs flex items-center space-x-1 font-semibold transition-all cursor-pointer shadow-xs shrink-0 select-none active:scale-95"
+                title={isEn ? 'Copy' : 'Копировать'}
+              >
+                <Copy className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400" />
+                <span className="text-[11px]">{isEn ? 'Copy' : 'Копировать'}</span>
+              </button>
+            )}
+          </div>
           <Item icon={Minus} label={isEn ? 'Divider' : 'Разделитель'} onClick={onInsertHorizontalRule} />
         </div>
 
         {!q && <div className="my-1 border-t border-zinc-100 dark:border-zinc-800" />}
 
-        {/* Links & Footnotes */}
+        {/* Links */}
         <div className="space-y-0.5">
           <Item 
             icon={Link2} 
@@ -400,9 +435,6 @@ export const NoteContextMenu: React.FC<NoteContextMenuProps> = ({
               <Minus className="w-3 h-3" />
               <span>{isEn ? 'Remove link' : 'Удалить ссылку'}</span>
             </button>
-          )}
-          {onInsertFootnote && (
-            <Item icon={SquareCode} label={isEn ? 'Footnote [^1]' : 'Сноска [^1]'} onClick={onInsertFootnote} />
           )}
         </div>
       </div>

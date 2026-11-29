@@ -219,6 +219,24 @@ export const migrations: Migration[] = [
       }
     },
   },
+  {
+    id: 9,
+    name: '009_nested_pages',
+    up: (db: Database.Database) => {
+      const taskCols = db.pragma('table_info(tasks)') as Array<{ name: string }>;
+      if (!taskCols.some((col) => col.name === 'parent_id')) {
+        db.exec('ALTER TABLE tasks ADD COLUMN parent_id TEXT;');
+        db.exec('CREATE INDEX IF NOT EXISTS idx_tasks_parent ON tasks(parent_id);');
+      }
+    },
+  },
+  {
+    id: 10,
+    name: '010_clean_pinned_nested_pages',
+    up: (db: Database.Database) => {
+      db.exec("UPDATE tasks SET is_pinned = 0 WHERE parent_id IS NOT NULL AND parent_id != '';");
+    },
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

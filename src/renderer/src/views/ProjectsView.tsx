@@ -340,6 +340,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
           setSelectedProjectId(null);
           onProcessTask?.(step);
         }}
+        language={language}
       />
 
       {/* ПКМ меню для проектов */}
@@ -357,10 +358,11 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
       <ConfirmDeleteModal
         isOpen={Boolean(projectToDelete)}
         title={projectToDelete?.title || ''}
-        description="Проект будет перемещён в раздел «Мусор». Привязанные задачи сохранятся."
-        confirmText="Удалить в корзину"
+        description={isEn ? 'The project will be moved to Trash. Associated tasks will be preserved.' : 'Проект будет перемещён в раздел «Мусор». Привязанные задачи сохранятся.'}
+        confirmText={isEn ? 'Move to Trash' : 'Удалить в корзину'}
         onClose={() => setProjectToDelete(null)}
         onConfirm={handleConfirmDelete}
+        language={language}
       />
     </div>
   );

@@ -23,6 +23,16 @@ function parseTimestamp(ts: any): number {
   return isNaN(parsed) ? 0 : parsed;
 }
 
+export function stripLegacyConflictDuplicates(text: string | null | undefined): string | null {
+  if (!text) return null;
+  // Удаляем устаревшие дублирующие хвосты конфликтов вида "[Версия с компьютера (...)]:"
+  const markerIdx = text.search(/(\n\s*(\[|\\\[)Версия с (компьютера|телефона) \([^)]*\)(\]|\\\]):)/i);
+  if (markerIdx !== -1) {
+    return text.substring(0, markerIdx).trim();
+  }
+  return text;
+}
+
 export class SyncRepository {
   private taskRepo: TaskRepository;
   private projectRepo: ProjectRepository;
@@ -212,22 +222,33 @@ export class SyncRepository {
     projects: Project[];
     tombstones: SyncTombstone[];
   } {
-    // Если sinceTimestamp null — отправляем все существующие данные (первая синхронизация)
-    let tasks: Task[];
-    let projects: Project[];
-    let tombstones: SyncTombstone[];
-
+    // Если sinceTimestamp отсутствует или невалиден — отправляем все существующие данные (первая синхронизация)
     if (!sinceTimestamp) {
-      tasks = this.db.prepare('SELECT * FROM tasks').all() as Task[];
-      projects = this.db.prepare('SELECT * FROM projects').all() as Project[];
-      tombstones = this.db.prepare('SELECT entity_type, entity_id, deleted_at FROM sync_tombstones').all() as SyncTombstone[];
-    } else {
-      tasks = this.db.prepare('SELECT * FROM tasks WHERE updated_at > ?').all(sinceTimestamp) as Task[];
-      projects = this.db.prepare('SELECT * FROM projects WHERE updated_at > ?').all(sinceTimestamp) as Project[];
-      tombstones = this.db.prepare(
-        'SELECT entity_type, entity_id, deleted_at FROM sync_tombstones WHERE deleted_at > ?'
-      ).all(sinceTimestamp) as SyncTombstone[];
+      const tasks = this.db.prepare('SELECT * FROM tasks').all() as Task[];
+      const projects = this.db.prepare('SELECT * FROM projects').all() as Project[];
+      const tombstones = this.db.prepare('SELECT entity_type, entity_id, deleted_at FROM sync_tombstones').all() as SyncTombstone[];
+      return { tasks, projects, tombstones };
     }
+
+    const sinceMs = parseTimestamp(sinceTimestamp);
+    if (sinceMs === 0) {
+      const tasks = this.db.prepare('SELECT * FROM tasks').all() as Task[];
+      const projects = this.db.prepare('SELECT * FROM projects').all() as Project[];
+      const tombstones = this.db.prepare('SELECT entity_type, entity_id, deleted_at FROM sync_tombstones').all() as SyncTombstone[];
+      return { tasks, projects, tombstones };
+    }
+
+    // Безопасный перехлёст в 5 секунд (5000 мс) нивелирует дрейф часов между устройствами и погрешности миллисекунд
+    const safeSinceMs = Math.max(0, sinceMs - 5000);
+
+    const allTasks = this.db.prepare('SELECT * FROM tasks').all() as Task[];
+    const tasks = allTasks.filter((t) => parseTimestamp(t.updated_at) > safeSinceMs);
+
+    const allProjects = this.db.prepare('SELECT * FROM projects').all() as Project[];
+    const projects = allProjects.filter((p) => parseTimestamp(p.updated_at) > safeSinceMs);
+
+    const allTombstones = this.db.prepare('SELECT entity_type, entity_id, deleted_at FROM sync_tombstones').all() as SyncTombstone[];
+    const tombstones = allTombstones.filter((tb) => parseTimestamp(tb.deleted_at) > safeSinceMs);
 
     return { tasks, projects, tombstones };
   }
@@ -373,8 +394,15 @@ export class SyncRepository {
           const taskId = t.id;
           const tTitle = t.title;
           const tNotes = t.notes !== undefined ? t.notes : null;
-          const tDestination = t.destination;
-          const tStatus = t.status;
+          const cleanNotes = stripLegacyConflictDuplicates(tNotes !== null ? tNotes : null);
+
+          // Нормализуем destination (например, если мобильный клиент передал 'note' вместо 'notes')
+          let tDestination = (t.destination || 'inbox').toLowerCase().trim();
+          if (tDestination === 'note') tDestination = 'notes';
+          if (tDestination === 'next' || tDestination === 'nextaction' || tDestination === 'nextactions') tDestination = 'next_actions';
+          if (tDestination === 'waiting' || tDestination === 'waitingfor') tDestination = 'waiting_for';
+
+          const tStatus = t.status || 'active';
           const tProjectId = t.project_id || t.projectId || null;
           const tProjectOrder = t.project_order !== undefined ? t.project_order : (t.projectOrder !== undefined ? t.projectOrder : 0);
           const tDueDate = t.due_date !== undefined ? t.due_date : (t.dueDate !== undefined ? t.dueDate : null);
@@ -387,6 +415,14 @@ export class SyncRepository {
           const tCheckDate = t.check_date !== undefined ? t.check_date : (t.checkDate !== undefined ? t.checkDate : null);
           const tIsPinned = t.is_pinned !== undefined ? (t.is_pinned ? 1 : 0) : (t.isPinned !== undefined ? (t.isPinned ? 1 : 0) : 0);
           const tPosition = t.position !== undefined ? Number(t.position) : (t.order !== undefined ? Number(t.order) : (t.sort_order !== undefined ? Number(t.sort_order) : undefined));
+
+          // Нормализуем parent_id (если мобильный клиент передал пустую строку или строку "null")
+          let tParentId: string | null = null;
+          const rawParent = t.parent_id !== undefined ? t.parent_id : t.parentId;
+          if (rawParent && rawParent !== 'null' && rawParent !== 'undefined' && String(rawParent).trim() !== '') {
+            tParentId = String(rawParent).trim();
+          }
+
           const tPreviousDestination = t.previous_destination || t.previousDestination || null;
           
           // Гибкое и отказоустойчивое распознавание reminder_offset в различных форматах клиента (Android/Web)
@@ -433,8 +469,8 @@ export class SyncRepository {
             this.taskRepo.create({
               id: taskId,
               title: tTitle || 'Без названия',
-              notes: tNotes || undefined,
-              destination: tDestination || 'inbox',
+              notes: cleanNotes || undefined,
+              destination: tDestination as any,
               status: tStatus || 'active',
               project_id: tProjectId || undefined,
               project_order: tProjectOrder,
@@ -448,6 +484,7 @@ export class SyncRepository {
               check_date: tCheckDate || undefined,
               is_pinned: tIsPinned,
               position: tPosition !== undefined ? tPosition : 0,
+              parent_id: tParentId || undefined,
               previous_destination: tPreviousDestination || undefined,
               reminder_offset: tReminderOffset !== undefined ? tReminderOffset : null,
             });
@@ -461,14 +498,14 @@ export class SyncRepository {
             appliedTasks++;
           } else {
             // Задача существует на обоих устройствах.
-            // Сравниваем временные метки через parseTimestamp (устраняя проблемы со строковым сравнением SQLite дат с пробелом и ISO)
+            // Сравниваем временные метки через parseTimestamp
             const clientTs = parseTimestamp(tUpdatedAt);
             const localTs = parseTimestamp(local.updated_at);
 
             // Проверяем, изменились ли конкретные полезные данные клиентом
             const reminderChanged = tReminderOffset !== undefined && tReminderOffset !== local.reminder_offset;
             const titleChanged = Boolean(tTitle && tTitle !== local.title);
-            const notesChanged = Boolean(tNotes !== null && tNotes !== local.notes);
+            const notesChanged = Boolean(cleanNotes !== null && cleanNotes !== local.notes);
             const destinationChanged = Boolean(tDestination && tDestination !== local.destination);
             const statusChanged = Boolean(tStatus && tStatus !== local.status);
             const datesChanged = Boolean(
@@ -477,39 +514,31 @@ export class SyncRepository {
               (tDueDate !== null && tDueDate !== local.due_date)
             );
             const pinnedChanged = (t.is_pinned !== undefined || t.isPinned !== undefined) && tIsPinned !== local.is_pinned;
+            const parentChanged = (t.parent_id !== undefined || t.parentId !== undefined) && tParentId !== local.parent_id;
 
-            const hasClientDataChanges = reminderChanged || titleChanged || notesChanged || destinationChanged || statusChanged || datesChanged || pinnedChanged;
+            const hasClientDataChanges = reminderChanged || titleChanged || notesChanged || destinationChanged || statusChanged || datesChanged || pinnedChanged || parentChanged;
 
             // Версия клиента принимается, если:
             // 1. clientTs > localTs (клиент новее)
-            // 2. hasClientDataChanges и разница во времени в пределах допустимого дрифта часов (до 5 минут)
-            // 3. hasClientDataChanges при равных timestamp (клиент не обновил updated_at при изменении)
-            // 4. reminderChanged явно отличается (состояние уведомления изменено на телефоне)
+            // 2. hasClientDataChanges при равных timestamp
+            // 3. reminderChanged явно отличается (состояние уведомления изменено на телефоне)
             const shouldApplyClient = clientTs > localTs || 
-                                      (hasClientDataChanges && Math.abs(clientTs - localTs) <= 300000) ||
                                       (hasClientDataChanges && clientTs === localTs) ||
                                       (reminderChanged);
 
             if (shouldApplyClient) {
-              // Версия клиента новее или содержит актуальные изменения с мобильного.
-              // Проверяем, не было ли значимого конфликта заметок/описания
-              let mergedNotes = tNotes !== null ? tNotes : local.notes;
-              if (
-                local.notes && 
-                tNotes && 
-                local.notes.trim() !== tNotes.trim() &&
-                !tNotes.includes(local.notes)
-              ) {
-                // Обе стороны правили заметки в офлайне: сохраняем обе части без потерь!
-                mergedNotes = `${tNotes}\n\n[Версия с компьютера (${local.updated_at})]:\n${local.notes}`;
-                conflictsResolved++;
-              }
-
+              const finalNotes = cleanNotes !== null ? cleanNotes : local.notes;
               const finalReminderOffset = tReminderOffset !== undefined 
                 ? tReminderOffset 
                 : (local.reminder_offset !== undefined ? local.reminder_offset : null);
 
               const finalUpdatedAt = clientTs >= localTs ? tUpdatedAt : new Date().toISOString();
+
+              const finalParentId = (t.parent_id !== undefined || t.parentId !== undefined) ? tParentId : (local.parent_id || null);
+              let finalIsPinned = (t.is_pinned !== undefined || t.isPinned !== undefined) ? tIsPinned : (local.is_pinned ? 1 : 0);
+              if (finalParentId) {
+                finalIsPinned = 0;
+              }
 
               this.db.prepare(`
                 UPDATE tasks SET
@@ -529,6 +558,7 @@ export class SyncRepository {
                   check_date = @check_date,
                   is_pinned = @is_pinned,
                   position = @position,
+                  parent_id = @parent_id,
                   previous_destination = @previous_destination,
                   reminder_offset = @reminder_offset,
                   updated_at = @updated_at,
@@ -538,7 +568,7 @@ export class SyncRepository {
               `).run({
                 id: taskId,
                 title: tTitle || local.title,
-                notes: mergedNotes,
+                notes: finalNotes,
                 destination: tDestination || local.destination,
                 status: tStatus || local.status,
                 project_id: tProjectId !== undefined ? tProjectId : local.project_id,
@@ -551,8 +581,9 @@ export class SyncRepository {
                 delegated_date: tDelegatedDate !== undefined ? tDelegatedDate : local.delegated_date,
                 waiting_for: tWaitingFor !== undefined ? tWaitingFor : local.waiting_for,
                 check_date: tCheckDate !== undefined ? tCheckDate : local.check_date,
-                is_pinned: (t.is_pinned !== undefined || t.isPinned !== undefined) ? tIsPinned : (local.is_pinned ? 1 : 0),
+                is_pinned: finalIsPinned,
                 position: tPosition !== undefined ? tPosition : (local.position ?? 0),
+                parent_id: finalParentId,
                 previous_destination: tPreviousDestination || local.previous_destination || null,
                 reminder_offset: finalReminderOffset,
                 updated_at: finalUpdatedAt,

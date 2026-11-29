@@ -184,6 +184,18 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
       // 9. Ссылка [text](url)
       const linkMatch = token.match(/^\[(.*?)\]\((.*?)\)$/);
       if (linkMatch) {
+        const isPage = linkMatch[2]?.startsWith('page://');
+        if (isPage) {
+          return (
+            <span
+              key={`l-${depth}-${i}`}
+              className="inline-flex items-center space-x-1 px-1.5 py-0.2 rounded bg-zinc-200/80 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 font-semibold no-underline text-[10px]"
+            >
+              <span className="opacity-75">📄</span>
+              <span>{linkMatch[1] || 'Страница'}</span>
+            </span>
+          );
+        }
         return (
           <span key={`l-${depth}-${i}`} className="underline underline-offset-2">
             {linkMatch[1] || linkMatch[2]}

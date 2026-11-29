@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, forwardRef, useImperativeHandle } f
 import { Eye, Code2, Copy, Check, Save, Maximize2, Minimize2 } from 'lucide-react';
 import { VisualEditor, VisualEditorRef } from './VisualEditor';
 import { SourceEditor, SourceEditorRef } from './SourceEditor';
+import { Task } from '@shared/types';
 import { Language } from '../../i18n/translations';
 
 export interface MarkdownNoteEditorRef {
@@ -9,6 +10,7 @@ export interface MarkdownNoteEditorRef {
   redo: () => void;
   getMarkdown: () => string;
   focus: () => void;
+  insertPageLink: (pageId: string, title: string, pos?: number, range?: { from: number; to: number }) => void;
 }
 
 interface MarkdownNoteEditorProps {
@@ -21,6 +23,11 @@ interface MarkdownNoteEditorProps {
   isFullscreen?: boolean;
   onToggleFullscreen?: () => void;
   language?: Language;
+  childPages?: Task[];
+  onOpenPage?: (pageId: string) => void;
+  onRequestCreatePageAtPos?: (pos: number, selectedText?: string, range?: { from: number; to: number }) => void;
+  onCreateChildPage?: () => void;
+  onPageContextMenu?: (e: React.MouseEvent, page: Task) => void;
 }
 
 export const MarkdownNoteEditor = forwardRef<MarkdownNoteEditorRef, MarkdownNoteEditorProps>(({
@@ -32,9 +39,15 @@ export const MarkdownNoteEditor = forwardRef<MarkdownNoteEditorRef, MarkdownNote
   activeMatchIndex,
   isFullscreen = false,
   onToggleFullscreen,
-  language = 'ru',
+  language,
+  childPages,
+  onOpenPage,
+  onRequestCreatePageAtPos,
+  onCreateChildPage,
+  onPageContextMenu,
 }, ref) => {
-  const isEn = language === 'en';
+  const currentLang = language || (typeof localStorage !== 'undefined' ? (localStorage.getItem('gtd-language') as Language) : 'ru') || 'ru';
+  const isEn = currentLang === 'en';
   // Always start in visual mode when opening a note
   const [mode, setMode] = useState<'visual' | 'source'>('visual');
   const [content, setContent] = useState(value);
@@ -68,6 +81,13 @@ export const MarkdownNoteEditor = forwardRef<MarkdownNoteEditorRef, MarkdownNote
         visualEditorRef.current?.focus();
       } else {
         sourceEditorRef.current?.focus();
+      }
+    },
+    insertPageLink: (pageId: string, title: string, pos?: number, range?: { from: number; to: number }) => {
+      if (mode === 'visual') {
+        visualEditorRef.current?.insertPageLink(pageId, title, pos, range);
+      } else {
+        sourceEditorRef.current?.insertPageLink(pageId, title, pos, range);
       }
     },
   }));
@@ -172,6 +192,11 @@ export const MarkdownNoteEditor = forwardRef<MarkdownNoteEditorRef, MarkdownNote
             activeMatchIndex={activeMatchIndex}
             isFullscreen={isFullscreen}
             language={language}
+            childPages={childPages}
+            onOpenPage={onOpenPage}
+            onRequestCreatePageAtPos={onRequestCreatePageAtPos}
+            onCreateChildPage={onCreateChildPage}
+            onPageContextMenu={onPageContextMenu}
           />
         ) : (
           <SourceEditor
@@ -184,6 +209,11 @@ export const MarkdownNoteEditor = forwardRef<MarkdownNoteEditorRef, MarkdownNote
             activeMatchIndex={activeMatchIndex}
             isFullscreen={isFullscreen}
             language={language}
+            childPages={childPages}
+            onOpenPage={onOpenPage}
+            onRequestCreatePageAtPos={onRequestCreatePageAtPos}
+            onCreateChildPage={onCreateChildPage}
+            onPageContextMenu={onPageContextMenu}
           />
         )}
       </div>

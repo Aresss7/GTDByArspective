@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   Settings as SettingsIcon, 
   Sun, 
@@ -36,6 +36,18 @@ import { WindowCloseAction, InboxReminderFrequency } from '@shared/types';
 export type DefaultCaptureTabSetting = 'inbox' | 'current_menu';
 export type ThemeMode = 'system' | 'light' | 'dark';
 
+export interface UpdateInfoState {
+  checked: boolean;
+  hasUpdate: boolean;
+  currentVersion: string;
+  latestVersion?: string;
+  releaseName?: string;
+  releaseUrl?: string;
+  downloadUrl?: string;
+  fileName?: string;
+  error?: string;
+}
+
 interface SettingsViewProps {
   isDarkMode: boolean;
   onToggleTheme: () => void;
@@ -50,6 +62,17 @@ interface SettingsViewProps {
   onChangeWindowCloseAction?: (action: WindowCloseAction) => void;
   autoSaveNotesOnExit?: boolean;
   onChangeAutoSaveNotesOnExit?: (val: boolean) => void;
+  // Сквозные пропсы обновлений (сохраняются при смене вкладок)
+  updateInfo?: UpdateInfoState | null;
+  checkingUpdate?: boolean;
+  isDownloadingUpdate?: boolean;
+  updateDownloadPercent?: number;
+  downloadedFilePath?: string | null;
+  onCheckUpdate?: (isManual?: boolean) => Promise<void>;
+  onStartDownloadUpdate?: () => Promise<void>;
+  onInstallUpdate?: () => Promise<void>;
+  targetSection?: string | null;
+  onClearTargetSection?: () => void;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -66,15 +89,44 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onChangeWindowCloseAction,
   autoSaveNotesOnExit = true,
   onChangeAutoSaveNotesOnExit,
+  updateInfo: externalUpdateInfo,
+  checkingUpdate: externalCheckingUpdate,
+  isDownloadingUpdate: externalIsDownloadingUpdate,
+  updateDownloadPercent: externalUpdateDownloadPercent,
+  downloadedFilePath: externalDownloadedFilePath,
+  onCheckUpdate,
+  onStartDownloadUpdate,
+  onInstallUpdate,
+  targetSection,
+  onClearTargetSection,
 }) => {
   const t = translations[language] || translations.ru;
   const isEn = language === 'en';
   const { showToast } = useToast();
 
-  const [checkingUpdate, setCheckingUpdate] = useState(false);
-  const [downloading, setDownloading] = useState(false);
-  const [downloadPercent, setDownloadPercent] = useState(0);
-  const [downloadedFilePath, setDownloadedFilePath] = useState<string | null>(null);
+  const updatesSectionRef = useRef<HTMLDivElement>(null);
+  const [highlightUpdates, setHighlightUpdates] = useState(false);
+
+  // Плавная прокрутка к блоку обновлений при переходе из верхнего баннера
+  useEffect(() => {
+    if (targetSection === 'updates') {
+      const scrollTimer = setTimeout(() => {
+        if (updatesSectionRef.current) {
+          updatesSectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          setHighlightUpdates(true);
+          const ringTimer = setTimeout(() => setHighlightUpdates(false), 2500);
+          return () => clearTimeout(ringTimer);
+        }
+      }, 80);
+      onClearTargetSection?.();
+      return () => clearTimeout(scrollTimer);
+    }
+  }, [targetSection, onClearTargetSection]);
+
+  const [internalChecking, setInternalChecking] = useState(false);
+  const [internalDownloading, setInternalDownloading] = useState(false);
+  const [internalDownloadPercent, setInternalDownloadPercent] = useState(0);
+  const [internalDownloadedFilePath, setInternalDownloadedFilePath] = useState<string | null>(null);
 
   const [inboxReminderFreq, setInboxReminderFreq] = useState<InboxReminderFrequency>(() => {
     return (localStorage.getItem('gtd-inbox-reminder-freq') as InboxReminderFrequency) || 'off';
@@ -99,7 +151,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     return localStorage.getItem('gtd-weekly-review-time') || '17:00';
   });
 
-  const [appVersion, setAppVersion] = useState<string>('1.7.0');
+  const [appVersion, setAppVersion] = useState<string>('1.7.5');
   const [exporting, setExporting] = useState(false);
   const [importing, setImporting] = useState(false);
 
@@ -172,7 +224,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     }
   };
 
-  const [updateInfo, setUpdateInfo] = useState<{
+  // Проверка и скачивание обновлений (поддерживает как сквозное управление из App, так и автономное)
+  const isControlledUpdates = externalUpdateInfo !== undefined;
+  const [internalUpdateInfo, setInternalUpdateInfo] = useState<{
     checked: boolean;
     hasUpdate: boolean;
     currentVersion: string;
@@ -183,27 +237,35 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     fileName?: string;
   } | null>(null);
 
+  const currentUpdateInfo = isControlledUpdates ? externalUpdateInfo : internalUpdateInfo;
+  const isChecking = externalCheckingUpdate !== undefined ? externalCheckingUpdate : internalChecking;
+  const isDownloading = externalIsDownloadingUpdate !== undefined ? externalIsDownloadingUpdate : internalDownloading;
+  const downloadPercent = externalUpdateDownloadPercent !== undefined ? externalUpdateDownloadPercent : internalDownloadPercent;
+  const downloadedPath = externalDownloadedFilePath !== undefined ? externalDownloadedFilePath : internalDownloadedFilePath;
+
   useEffect(() => {
-    if (window.gtdApi?.onDownloadProgress) {
+    if (!isControlledUpdates && window.gtdApi?.onDownloadProgress) {
       const unsubscribe = window.gtdApi.onDownloadProgress((progress) => {
-        setDownloadPercent(progress.percent);
+        setInternalDownloadPercent(progress.percent);
       });
       return unsubscribe;
     }
-  }, []);
+  }, [isControlledUpdates]);
 
   useEffect(() => {
-    handleCheckUpdate(false);
-  }, []);
+    if (!isControlledUpdates) {
+      handleInternalCheckUpdate(false);
+    }
+  }, [isControlledUpdates]);
 
-  const handleCheckUpdate = async (isManual = true) => {
+  const handleInternalCheckUpdate = async (isManual = true) => {
     if (!window.gtdApi?.checkUpdate) return;
-    setCheckingUpdate(true);
-    setDownloadedFilePath(null);
-    setDownloadPercent(0);
+    setInternalChecking(true);
+    setInternalDownloadedFilePath(null);
+    setInternalDownloadPercent(0);
     try {
       const res = await window.gtdApi.checkUpdate();
-      setUpdateInfo({
+      setInternalUpdateInfo({
         checked: true,
         hasUpdate: res.hasUpdate,
         currentVersion: res.currentVersion,
@@ -216,46 +278,71 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
       if (isManual) {
         if (res.hasUpdate) {
-          showToast(`Доступна новая версия: ${res.releaseName || res.latestVersion}!`, 'info');
+          showToast(
+            isEn 
+              ? `New version available: ${res.releaseName || res.latestVersion}!` 
+              : `Доступна новая версия: ${res.releaseName || res.latestVersion}!`, 
+            'info'
+          );
         } else {
-          showToast('У вас установлена актуальная версия', 'success');
+          showToast(isEn ? 'You have the latest version' : 'У вас установлена актуальная версия', 'success');
         }
       }
     } catch (e) {
       console.error(e);
       if (isManual) {
-        showToast('Не удалось проверить обновления', 'info');
+        showToast(isEn ? 'Failed to check for updates' : 'Не удалось проверить обновления', 'info');
       }
     } finally {
-      setCheckingUpdate(false);
+      setInternalChecking(false);
     }
   };
 
-  const handleStartDownload = async () => {
-    if (!updateInfo?.downloadUrl || !window.gtdApi?.downloadUpdate) return;
-    setDownloading(true);
-    setDownloadPercent(0);
+  const handleInternalStartDownload = async () => {
+    if (!currentUpdateInfo?.downloadUrl || !window.gtdApi?.downloadUpdate) return;
+    setInternalDownloading(true);
+    setInternalDownloadPercent(0);
     try {
-      const res = await window.gtdApi.downloadUpdate(updateInfo.downloadUrl, updateInfo.fileName);
+      const res = await window.gtdApi.downloadUpdate(currentUpdateInfo.downloadUrl, currentUpdateInfo.fileName);
       if (res.success && res.filePath) {
-        setDownloadedFilePath(res.filePath);
-        showToast('Обновление успешно скачано! Нажмите «Установить и перезапустить»', 'success');
+        setInternalDownloadedFilePath(res.filePath);
+        showToast(
+          isEn 
+            ? 'Update successfully downloaded! Click "Install & Restart"' 
+            : 'Обновление успешно скачано! Нажмите «Установить и перезапустить»', 
+          'success'
+        );
       } else {
-        showToast(`Ошибка скачивания: ${res.error || 'неизвестно'}`, 'info');
+        showToast(
+          isEn 
+            ? `Download error: ${res.error || 'unknown'}` 
+            : `Ошибка скачивания: ${res.error || 'неизвестно'}`, 
+          'info'
+        );
       }
     } catch (err: any) {
       console.error(err);
-      showToast(`Ошибка скачивания: ${err.message}`, 'info');
+      showToast(
+        isEn 
+          ? `Download error: ${err.message}` 
+          : `Ошибка скачивания: ${err.message}`, 
+        'info'
+      );
     } finally {
-      setDownloading(false);
+      setInternalDownloading(false);
     }
   };
 
-  const handleInstallAndRestart = async () => {
-    if (!downloadedFilePath || !window.gtdApi?.installUpdate) return;
+  const handleInternalInstallAndRestart = async () => {
+    if (!downloadedPath || !window.gtdApi?.installUpdate) return;
     try {
-      showToast('Запуск обновления и перезапуск приложения...', 'info');
-      await window.gtdApi.installUpdate(downloadedFilePath);
+      showToast(
+        isEn 
+          ? 'Launching installer and restarting application...' 
+          : 'Запуск обновления и перезапуск приложения...', 
+        'info'
+      );
+      await window.gtdApi.installUpdate(downloadedPath);
     } catch (err) {
       console.error(err);
     }
@@ -655,7 +742,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   {t.openSyncPanel}
                 </span>
                 <span className="text-[11px] text-zinc-400">
-                  QR-код, PIN-код привязки и список авторизованных устройств
+                  {isEn 
+                    ? 'QR code, pairing PIN, and authorized devices list' 
+                    : 'QR-код, PIN-код привязки и список авторизованных устройств'}
                 </span>
               </div>
             </div>
@@ -922,7 +1011,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       </div>
 
       {/* Секция: Обновления с GitHub */}
-      <div className="bg-white dark:bg-[#1f1f1f] border border-zinc-200 dark:border-zinc-800 rounded-3xl p-6 shadow-xs space-y-4">
+      <div 
+        ref={updatesSectionRef}
+        id="settings-updates-section"
+        className={`bg-white dark:bg-[#1f1f1f] border rounded-3xl p-6 shadow-xs space-y-4 transition-all duration-500 ${
+          highlightUpdates
+            ? 'border-sky-500 ring-4 ring-sky-400/40 dark:ring-sky-500/40 shadow-lg shadow-sky-500/10 scale-[1.01]'
+            : 'border-zinc-200 dark:border-zinc-800'
+        }`}
+      >
         <div className="flex items-center justify-between">
           <div>
             <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100 flex items-center space-x-2">
@@ -936,35 +1033,35 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
           <button
             type="button"
-            onClick={() => handleCheckUpdate(true)}
-            disabled={checkingUpdate || downloading}
+            onClick={() => (onCheckUpdate ? onCheckUpdate(true) : handleInternalCheckUpdate(true))}
+            disabled={isChecking || isDownloading}
             className="flex items-center space-x-2 px-4 py-2 rounded-2xl bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 text-xs font-bold hover:bg-zinc-800 dark:hover:bg-zinc-200 transition-all cursor-pointer shadow-xs disabled:opacity-50"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${checkingUpdate ? 'animate-spin' : ''}`} />
-            <span>{checkingUpdate ? t.updatesChecking : t.updatesCheckBtn}</span>
+            <RefreshCw className={`w-3.5 h-3.5 ${isChecking ? 'animate-spin' : ''}`} />
+            <span>{isChecking ? t.updatesChecking : t.updatesCheckBtn}</span>
           </button>
         </div>
 
-        {updateInfo?.checked && (
+        {currentUpdateInfo?.checked && (
           <div className="pt-2">
-            {updateInfo.hasUpdate ? (
+            {currentUpdateInfo.hasUpdate ? (
               <div className="p-5 rounded-2xl bg-sky-50 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800 space-y-4">
                 <div className="flex items-start justify-between">
                   <div className="flex items-start space-x-3">
                     <AlertCircle className="w-5 h-5 text-sky-500 shrink-0 mt-0.5" />
                     <div>
                       <h4 className="text-sm font-bold text-sky-950 dark:text-sky-200">
-                        {isEn ? 'Update available:' : 'Доступно обновление:'} {updateInfo.releaseName || updateInfo.latestVersion}
+                        {isEn ? 'Update available:' : 'Доступно обновление:'} {currentUpdateInfo.releaseName || currentUpdateInfo.latestVersion}
                       </h4>
                       <p className="text-xs text-sky-800 dark:text-sky-300 mt-0.5">
-                        {isEn ? 'Current version:' : 'Текущая версия:'} {updateInfo.currentVersion} • {isEn ? 'New version:' : 'Новая версия:'} {updateInfo.latestVersion}
+                        {isEn ? 'Current version:' : 'Текущая версия:'} {currentUpdateInfo.currentVersion} • {isEn ? 'New version:' : 'Новая версия:'} {currentUpdateInfo.latestVersion}
                       </p>
                     </div>
                   </div>
 
                   <button
                     type="button"
-                    onClick={() => handleOpenReleaseUrl(updateInfo.releaseUrl)}
+                    onClick={() => handleOpenReleaseUrl(currentUpdateInfo.releaseUrl)}
                     className="text-[11px] text-sky-700 dark:text-sky-400 hover:underline flex items-center space-x-1 shrink-0"
                     title={isEn ? 'Open release page on GitHub' : 'Открыть страницу релиза на GitHub'}
                   >
@@ -975,7 +1072,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
                 {/* Скачивание и установка */}
                 <div className="pt-2 border-t border-sky-200/60 dark:border-sky-800/60">
-                  {downloadedFilePath ? (
+                  {downloadedPath ? (
                     <div className="flex items-center justify-between">
                       <div className="flex items-center space-x-2 text-xs font-bold text-emerald-600 dark:text-emerald-400">
                         <Check className="w-4 h-4" />
@@ -983,13 +1080,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       </div>
                       <button
                         type="button"
-                        onClick={handleInstallAndRestart}
+                        onClick={() => (onInstallUpdate ? onInstallUpdate() : handleInternalInstallAndRestart())}
                         className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all shadow-sm cursor-pointer active:scale-95"
                       >
                         {t.updatesInstallAndRestart}
                       </button>
                     </div>
-                  ) : downloading ? (
+                  ) : isDownloading ? (
                     <div className="space-y-2">
                       <div className="flex items-center justify-between text-xs text-sky-900 dark:text-sky-200 font-semibold">
                         <span className="flex items-center space-x-2">
@@ -1005,14 +1102,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         />
                       </div>
                     </div>
-                  ) : updateInfo.downloadUrl ? (
+                  ) : currentUpdateInfo.downloadUrl ? (
                     <div className="flex items-center justify-between">
                       <span className="text-xs text-sky-800 dark:text-sky-300">
-                        {isEn ? 'File:' : 'Файл:'} {updateInfo.fileName || 'Arspective GTD Setup.exe'}
+                        {isEn ? 'File:' : 'Файл:'} {currentUpdateInfo.fileName || 'Arspective GTD Setup.exe'}
                       </span>
                       <button
                         type="button"
-                        onClick={handleStartDownload}
+                        onClick={() => (onStartDownloadUpdate ? onStartDownloadUpdate() : handleInternalStartDownload())}
                         className="flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold transition-all shadow-sm cursor-pointer active:scale-95"
                       >
                         <Download className="w-3.5 h-3.5" />
@@ -1026,7 +1123,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       </span>
                       <button
                         type="button"
-                        onClick={() => handleOpenReleaseUrl(updateInfo.releaseUrl)}
+                        onClick={() => handleOpenReleaseUrl(currentUpdateInfo.releaseUrl)}
                         className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold transition-all shadow-xs cursor-pointer"
                       >
                         <span>{t.updatesDownloadManual}</span>
@@ -1039,7 +1136,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             ) : (
               <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 flex items-center space-x-2.5 text-xs text-emerald-800 dark:text-emerald-300">
                 <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
-                <span>{t.updatesLatestInstalled} ({updateInfo.currentVersion}).</span>
+                <span>{t.updatesLatestInstalled} ({currentUpdateInfo.currentVersion}).</span>
               </div>
             )}
           </div>

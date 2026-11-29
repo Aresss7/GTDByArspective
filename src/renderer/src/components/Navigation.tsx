@@ -38,7 +38,7 @@ export const Navigation: React.FC<NavigationProps> = ({
   language = 'ru',
 }) => {
   const t = translations[language];
-  const [appVersion, setAppVersion] = useState('1.7.0');
+  const [appVersion, setAppVersion] = useState('1.7.5');
 
   useEffect(() => {
     if (window.gtdApi?.getAppVersion) {

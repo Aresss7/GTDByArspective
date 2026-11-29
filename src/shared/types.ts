@@ -29,6 +29,7 @@ export interface Task {
   check_date?: string | null;     // YYYY-MM-DD
   is_pinned?: boolean | number;
   position?: number;
+  parent_id?: string | null;
   previous_destination?: TaskDestination | null;
   reminder_offset?: number | null; // minutes before event: 0, 10, 15, 30, 60, 120, 1440 or null (disabled)
   created_at: string;

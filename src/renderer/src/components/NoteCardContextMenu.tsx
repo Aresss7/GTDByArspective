@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { FileText, Pin, Copy, Trash2 } from 'lucide-react';
+import { FileText, Pin, Copy, Trash2, FolderInput } from 'lucide-react';
 import { Task } from '@shared/types';
 import { Language } from '../i18n/translations';
 
@@ -10,6 +10,7 @@ interface NoteCardContextMenuProps {
   onOpen: (note: Task) => void;
   onTogglePin: (note: Task) => void;
   onCopy: (note: Task) => void;
+  onMove?: (note: Task) => void;
   onDelete: (note: Task) => void;
   language?: Language;
 }
@@ -21,6 +22,7 @@ export const NoteCardContextMenu: React.FC<NoteCardContextMenuProps> = ({
   onOpen,
   onTogglePin,
   onCopy,
+  onMove,
   onDelete,
   language = 'ru',
 }) => {
@@ -64,7 +66,7 @@ export const NoteCardContextMenu: React.FC<NoteCardContextMenuProps> = ({
   const left = Math.min(position.x, window.innerWidth - menuWidth - 10);
   const top = Math.min(position.y, window.innerHeight - menuHeight - 10);
 
-  const isPinned = Boolean(note.is_pinned);
+  const isPinned = !note.parent_id && Boolean(note.is_pinned);
 
   return (
     <div
@@ -92,16 +94,18 @@ export const NoteCardContextMenu: React.FC<NoteCardContextMenuProps> = ({
         <span>{isEn ? 'Open note' : 'Открыть заметку'}</span>
       </button>
 
-      <button
-        onClick={() => {
-          onClose();
-          onTogglePin(note);
-        }}
-        className="w-full flex items-center space-x-2.5 px-3 py-1.5 rounded-lg text-xs text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-[#282828] transition-colors cursor-pointer text-left"
-      >
-        <Pin className={`w-3.5 h-3.5 ${isPinned ? 'fill-amber-500 text-amber-500' : 'text-zinc-400'}`} />
-        <span>{isPinned ? (isEn ? 'Unpin note' : 'Открепить заметку') : (isEn ? 'Pin note' : 'Закрепить заметку')}</span>
-      </button>
+      {!note.parent_id && (
+        <button
+          onClick={() => {
+            onClose();
+            onTogglePin(note);
+          }}
+          className="w-full flex items-center space-x-2.5 px-3 py-1.5 rounded-lg text-xs text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-[#282828] transition-colors cursor-pointer text-left"
+        >
+          <Pin className={`w-3.5 h-3.5 ${isPinned ? 'fill-amber-500 text-amber-500' : 'text-zinc-400'}`} />
+          <span>{isPinned ? (isEn ? 'Unpin note' : 'Открепить заметку') : (isEn ? 'Pin note' : 'Закрепить заметку')}</span>
+        </button>
+      )}
 
       <button
         onClick={() => {
@@ -113,6 +117,19 @@ export const NoteCardContextMenu: React.FC<NoteCardContextMenuProps> = ({
         <Copy className="w-3.5 h-3.5 text-zinc-400" />
         <span>{isEn ? 'Copy text' : 'Скопировать текст'}</span>
       </button>
+
+      {onMove && (
+        <button
+          onClick={() => {
+            onClose();
+            onMove(note);
+          }}
+          className="w-full flex items-center space-x-2.5 px-3 py-1.5 rounded-lg text-xs text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-[#282828] transition-colors cursor-pointer text-left"
+        >
+          <FolderInput className="w-3.5 h-3.5 text-zinc-400" />
+          <span>{isEn ? 'Move' : 'Переместить'}</span>
+        </button>
+      )}
 
       <div className="border-t border-zinc-100 dark:border-zinc-800 my-1" />
 

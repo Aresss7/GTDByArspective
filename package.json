@@ -1,7 +1,7 @@
 {
   "name": "arspective-gtd",
   "productName": "Arspective GTD",
-  "version": "1.7.0",
+  "version": "1.7.8",
   "description": "Arspective GTD application for Windows",
   "main": "dist-electron/main/index.js",
   "scripts": {
@@ -12,8 +12,8 @@
     "start": "electron .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "pack": "electron-builder --dir",
-    "dist": "electron-builder"
+    "pack": "npm run build && electron-builder --dir",
+    "dist": "npm run build && electron-builder"
   },
   "keywords": [
     "gtd",
@@ -24,6 +24,8 @@
   "author": "Arspective",
   "license": "MIT",
   "dependencies": {
+    "@tiptap/extension-drag-handle": "3.32.2",
+    "@tiptap/extension-drag-handle-react": "3.32.2",
     "@tiptap/extension-link": "^3.32.2",
     "@tiptap/extension-task-item": "^3.32.2",
     "@tiptap/extension-task-list": "^3.32.2",

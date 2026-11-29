@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Clock, X } from 'lucide-react';
+import { Language } from '../i18n/translations';
 
 interface CustomTimePickerProps {
   value: string; // 'HH:mm' or ''
@@ -7,6 +8,7 @@ interface CustomTimePickerProps {
   placeholder?: string;
   className?: string;
   disabled?: boolean;
+  language?: Language;
 }
 
 const PRESET_HOURS = ['09:00', '12:00', '15:00', '18:00', '21:00'];
@@ -19,7 +21,10 @@ export const CustomTimePicker: React.FC<CustomTimePickerProps> = ({
   placeholder = '--:--',
   className = '',
   disabled = false,
+  language,
 }) => {
+  const currentLang = language || (typeof localStorage !== 'undefined' ? (localStorage.getItem('gtd-language') as Language) : 'ru') || 'ru';
+  const isEn = currentLang === 'en';
   const [isOpen, setIsOpen] = useState(false);
   const [textValue, setTextValue] = useState(value || '');
   const containerRef = useRef<HTMLDivElement>(null);
@@ -179,7 +184,7 @@ export const CustomTimePicker: React.FC<CustomTimePickerProps> = ({
             type="button"
             onClick={handleClear}
             className="p-1 rounded-full text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-            title="Очистить время"
+            title={isEn ? 'Clear time' : 'Очистить время'}
           >
             <X className="w-3 h-3" />
           </button>
@@ -212,7 +217,7 @@ export const CustomTimePicker: React.FC<CustomTimePickerProps> = ({
             {/* Часы */}
             <div>
               <span className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-500 mb-1.5">
-                Часы
+                {isEn ? 'Hours' : 'Часы'}
               </span>
               <div className="max-h-44 overflow-y-auto pr-1 space-y-1 custom-scrollbar">
                 {HOURS.map((h) => {
@@ -238,7 +243,7 @@ export const CustomTimePicker: React.FC<CustomTimePickerProps> = ({
             {/* Минуты */}
             <div>
               <span className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-500 mb-1.5">
-                Минуты
+                {isEn ? 'Minutes' : 'Минуты'}
               </span>
               <div className="max-h-44 overflow-y-auto pr-1 space-y-1 custom-scrollbar">
                 {MINUTES.map((m) => {
@@ -269,7 +274,7 @@ export const CustomTimePicker: React.FC<CustomTimePickerProps> = ({
               onClick={handleSetNow}
               className="px-2.5 py-1 rounded-full bg-zinc-100 dark:bg-[#252525] hover:bg-zinc-200 dark:hover:bg-[#303030] text-zinc-700 dark:text-zinc-300 font-semibold transition-colors cursor-pointer"
             >
-              Сейчас
+              {isEn ? 'Now' : 'Сейчас'}
             </button>
             <div className="flex items-center space-x-2">
               {textValue && (
@@ -278,7 +283,7 @@ export const CustomTimePicker: React.FC<CustomTimePickerProps> = ({
                   onClick={handleClear}
                   className="text-zinc-400 hover:text-rose-500 transition-colors font-medium cursor-pointer"
                 >
-                  Сбросить
+                  {isEn ? 'Reset' : 'Сбросить'}
                 </button>
               )}
               <button
@@ -286,7 +291,7 @@ export const CustomTimePicker: React.FC<CustomTimePickerProps> = ({
                 onClick={() => setIsOpen(false)}
                 className="px-3 py-1 rounded-full bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:hover:bg-zinc-200 text-white dark:text-zinc-900 font-bold shadow-xs transition-colors cursor-pointer"
               >
-                Готово
+                {isEn ? 'Done' : 'Готово'}
               </button>
             </div>
           </div>

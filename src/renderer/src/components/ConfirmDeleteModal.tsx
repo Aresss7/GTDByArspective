@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { Trash2, X, AlertTriangle } from 'lucide-react';
+import { Language } from '../i18n/translations';
 
 interface ConfirmDeleteModalProps {
   isOpen: boolean;
@@ -9,6 +10,7 @@ interface ConfirmDeleteModalProps {
   isPermanent?: boolean;
   description?: string;
   confirmText?: string;
+  language?: Language;
 }
 
 export const ConfirmDeleteModal: React.FC<ConfirmDeleteModalProps> = ({
@@ -19,7 +21,9 @@ export const ConfirmDeleteModal: React.FC<ConfirmDeleteModalProps> = ({
   isPermanent = false,
   description,
   confirmText,
+  language,
 }) => {
+  const isEn = (language || (typeof localStorage !== 'undefined' ? localStorage.getItem('gtd-language') : 'ru')) === 'en';
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -56,12 +60,14 @@ export const ConfirmDeleteModal: React.FC<ConfirmDeleteModalProps> = ({
             </div>
             <div>
               <h3 className="text-base font-bold tracking-tight">
-                {isPermanent ? 'Удалить навсегда?' : 'Переместить в Мусор?'}
+                {isPermanent 
+                  ? (isEn ? 'Delete permanently?' : 'Удалить навсегда?') 
+                  : (isEn ? 'Move to Trash?' : 'Переместить в Мусор?')}
               </h3>
               <p className="text-xs text-zinc-500 dark:text-zinc-400">
                 {description || (isPermanent 
-                  ? 'Элемент будет удалён без возможности восстановления' 
-                  : 'Элемент можно будет восстановить из раздела «Мусор»')}
+                  ? (isEn ? 'Item will be permanently deleted without recovery' : 'Элемент будет удалён без возможности восстановления') 
+                  : (isEn ? 'Item can be restored from the Trash' : 'Элемент можно будет восстановить из раздела «Мусор»'))}
               </p>
             </div>
           </div>
@@ -85,13 +91,15 @@ export const ConfirmDeleteModal: React.FC<ConfirmDeleteModalProps> = ({
             onClick={onClose}
             className="px-4 py-2 rounded-full text-xs font-semibold text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
           >
-            Отмена (Esc)
+            {isEn ? 'Cancel (Esc)' : 'Отмена (Esc)'}
           </button>
           <button
             onClick={onConfirm}
             className="px-5 py-2 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold shadow-sm transition-all active:scale-95 cursor-pointer"
           >
-            {confirmText || (isPermanent ? 'Удалить навсегда' : 'Переместить в Мусор')}
+            {confirmText || (isPermanent 
+              ? (isEn ? 'Delete permanently' : 'Удалить навсегда') 
+              : (isEn ? 'Move to Trash' : 'Переместить в Мусор'))}
           </button>
         </div>
       </div>

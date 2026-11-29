@@ -58,8 +58,9 @@ export class TaskRepository {
       delegated_date: data.delegated_date || undefined,
       waiting_for: data.waiting_for || undefined,
       check_date: data.check_date || undefined,
-      is_pinned: data.is_pinned ? 1 : 0,
+      is_pinned: data.parent_id ? 0 : (data.is_pinned ? 1 : 0),
       position: data.position !== undefined ? data.position : 0,
+      parent_id: data.parent_id || undefined,
       previous_destination: data.previous_destination || undefined,
       reminder_offset: data.reminder_offset !== undefined ? data.reminder_offset : undefined,
       created_at: now,
@@ -72,13 +73,13 @@ export class TaskRepository {
       INSERT INTO tasks (
         id, title, notes, destination, status, project_id, project_order,
         due_date, due_time, scheduled_date, scheduled_time, delegated_to,
-        delegated_date, waiting_for, check_date, is_pinned, position, previous_destination,
+        delegated_date, waiting_for, check_date, is_pinned, position, parent_id, previous_destination,
         reminder_offset,
         created_at, updated_at, completed_at, deleted_at
       ) VALUES (
         @id, @title, @notes, @destination, @status, @project_id, @project_order,
         @due_date, @due_time, @scheduled_date, @scheduled_time, @delegated_to,
-        @delegated_date, @waiting_for, @check_date, @is_pinned, @position, @previous_destination,
+        @delegated_date, @waiting_for, @check_date, @is_pinned, @position, @parent_id, @previous_destination,
         @reminder_offset,
         @created_at, @updated_at, @completed_at, @deleted_at
       )
@@ -102,6 +103,7 @@ export class TaskRepository {
       check_date: task.check_date || null,
       is_pinned: task.is_pinned ? 1 : 0,
       position: task.position ?? 0,
+      parent_id: task.parent_id || null,
       previous_destination: task.previous_destination || null,
       reminder_offset: task.reminder_offset !== undefined ? task.reminder_offset : null,
       created_at: task.created_at,
@@ -150,11 +152,17 @@ export class TaskRepository {
       deletedAt = null;
     }
 
+    const effectiveParentId = updates.parent_id !== undefined ? updates.parent_id : existing.parent_id;
+    const effectiveIsPinned = effectiveParentId
+      ? 0
+      : (updates.is_pinned !== undefined ? (updates.is_pinned ? 1 : 0) : (existing.is_pinned ? 1 : 0));
+
     const updatedTask: Task = {
       ...existing,
       ...updates,
-      is_pinned: updates.is_pinned !== undefined ? (updates.is_pinned ? 1 : 0) : existing.is_pinned,
+      is_pinned: effectiveIsPinned,
       position: updates.position !== undefined ? updates.position : existing.position,
+      parent_id: effectiveParentId || null,
       reminder_offset: updates.reminder_offset !== undefined ? updates.reminder_offset : existing.reminder_offset,
       updated_at: now,
       completed_at: completedAt,
@@ -180,6 +188,7 @@ export class TaskRepository {
         check_date = @check_date,
         is_pinned = @is_pinned,
         position = @position,
+        parent_id = @parent_id,
         previous_destination = @previous_destination,
         reminder_offset = @reminder_offset,
         updated_at = @updated_at,
@@ -206,6 +215,7 @@ export class TaskRepository {
       check_date: updatedTask.check_date || null,
       is_pinned: updatedTask.is_pinned ? 1 : 0,
       position: updatedTask.position ?? 0,
+      parent_id: updatedTask.parent_id || null,
       previous_destination: updatedTask.previous_destination || null,
       reminder_offset: updatedTask.reminder_offset !== undefined ? updatedTask.reminder_offset : null,
       updated_at: updatedTask.updated_at,

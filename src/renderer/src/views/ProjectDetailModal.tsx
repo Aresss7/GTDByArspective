@@ -1,25 +1,27 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   X, 
   FolderKanban, 
   CheckCircle2, 
   Plus, 
+  Edit2, 
+  Trash2, 
+  FileCheck, 
+  ListTodo, 
   Calendar, 
-  UserCheck, 
+  Inbox, 
   CheckSquare, 
-  Trash2,
-  ListTodo,
-  FileCheck,
-  Edit2,
-  Check,
-  Inbox,
+  UserCheck, 
+  Check, 
+  Pin,
   Play,
-  Pin
+  Loader2
 } from 'lucide-react';
 import { Project, Task } from '@shared/types';
 import { TaskContextMenu } from '../components/TaskContextMenu';
 import { ConfirmDeleteModal } from '../components/ConfirmDeleteModal';
 import { Checkbox } from '../components/Checkbox';
+import { Language } from '../i18n/translations';
 
 interface ProjectDetailModalProps {
   projectId: string | null;
@@ -27,6 +29,7 @@ interface ProjectDetailModalProps {
   onClose: () => void;
   onProjectUpdated: () => Promise<void>;
   onProcessStep?: (step: Task) => void;
+  language?: Language;
 }
 
 export const ProjectDetailModal: React.FC<ProjectDetailModalProps> = ({
@@ -35,14 +38,103 @@ export const ProjectDetailModal: React.FC<ProjectDetailModalProps> = ({
   onClose,
   onProjectUpdated,
   onProcessStep,
+  language,
 }) => {
+  const isEn = (language || (typeof localStorage !== 'undefined' ? localStorage.getItem('gtd-language') : 'ru')) === 'en';
   const [project, setProject] = useState<Project | null>(null);
   const [steps, setSteps] = useState<Task[]>([]);
   const [newStepTitle, setNewStepTitle] = useState('');
   
-  // Редактирование плана
+  // Редактирование плана с автоматическим сохранением
   const [isEditingPlan, setIsEditingPlan] = useState(false);
   const [planDraft, setPlanDraft] = useState('');
+  const [planSaveStatus, setPlanSaveStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const planSaveTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const planDraftRef = useRef(planDraft);
+  const projectRef = useRef(project);
+
+  planDraftRef.current = planDraft;
+  projectRef.current = project;
+
+  // Автосохранение плана проекта в базу данных
+  const handleAutoSavePlan = async (content: string) => {
+    if (!window.gtdApi || !projectRef.current) return;
+    const cleanPlan = content.trim();
+    const currentSavedPlan = (projectRef.current.approximate_plan || '').trim();
+    if (cleanPlan === currentSavedPlan) {
+      setPlanSaveStatus('idle');
+      return;
+    }
+    setPlanSaveStatus('saving');
+    try {
+      await window.gtdApi.updateProject(projectRef.current.id, {
+        approximate_plan: cleanPlan || undefined,
+      });
+      setProject((prev) => (prev ? { ...prev, approximate_plan: cleanPlan || undefined } : null));
+      setPlanSaveStatus('saved');
+      await onProjectUpdated();
+      setTimeout(() => setPlanSaveStatus('idle'), 2000);
+    } catch (err) {
+      console.error('Failed to auto-save project plan:', err);
+      setPlanSaveStatus('idle');
+    }
+  };
+
+  const handlePlanChange = (newVal: string) => {
+    setPlanDraft(newVal);
+    setPlanSaveStatus('saving');
+    if (planSaveTimerRef.current) {
+      clearTimeout(planSaveTimerRef.current);
+    }
+    planSaveTimerRef.current = setTimeout(() => {
+      handleAutoSavePlan(newVal);
+    }, 700);
+  };
+
+  const handlePlanBlur = () => {
+    if (planSaveTimerRef.current) {
+      clearTimeout(planSaveTimerRef.current);
+    }
+    handleAutoSavePlan(planDraft);
+  };
+
+  const handleSavePlan = async () => {
+    if (planSaveTimerRef.current) {
+      clearTimeout(planSaveTimerRef.current);
+    }
+    await handleAutoSavePlan(planDraft);
+    setIsEditingPlan(false);
+  };
+
+  const handleModalClose = () => {
+    if (planSaveTimerRef.current) {
+      clearTimeout(planSaveTimerRef.current);
+    }
+    const curProj = projectRef.current;
+    const curDraft = planDraftRef.current.trim();
+    if (window.gtdApi && curProj && curDraft !== (curProj.approximate_plan || '').trim()) {
+      window.gtdApi.updateProject(curProj.id, {
+        approximate_plan: curDraft || undefined,
+      }).then(() => onProjectUpdated()).catch(console.error);
+    }
+    onClose();
+  };
+
+  // Автосохранение плана при размонтировании модального окна
+  useEffect(() => {
+    return () => {
+      if (planSaveTimerRef.current) {
+        clearTimeout(planSaveTimerRef.current);
+      }
+      const curProj = projectRef.current;
+      const curDraft = planDraftRef.current.trim();
+      if (window.gtdApi && curProj && curDraft !== (curProj.approximate_plan || '').trim()) {
+        window.gtdApi.updateProject(curProj.id, {
+          approximate_plan: curDraft || undefined,
+        }).catch(console.error);
+      }
+    };
+  }, []);
 
   // Редактирование конкретного шага
   const [editingStepId, setEditingStepId] = useState<string | null>(null);
@@ -54,12 +146,13 @@ export const ProjectDetailModal: React.FC<ProjectDetailModalProps> = ({
   const [deleteStepTarget, setDeleteStepTarget] = useState<Task | null>(null);
   const [isDeleteProjectOpen, setIsDeleteProjectOpen] = useState(false);
 
-  // Редактирование данных проекта (заголовок, описание, критерии)
+  // Редактирование информации о проекте
   const [isEditingProject, setIsEditingProject] = useState(false);
   const [projectTitleDraft, setProjectTitleDraft] = useState('');
   const [projectDescDraft, setProjectDescDraft] = useState('');
   const [projectCriteriaDraft, setProjectCriteriaDraft] = useState('');
 
+  // Загрузка деталей проекта и его шагов
   const loadProjectData = async () => {
     if (!projectId || !window.gtdApi) return;
     try {
@@ -83,23 +176,47 @@ export const ProjectDetailModal: React.FC<ProjectDetailModalProps> = ({
       setIsEditingPlan(false);
       setIsEditingProject(false);
       setEditingStepId(null);
-      setContextMenuPos(null);
+    } else {
+      setProject(null);
+      setSteps([]);
     }
   }, [isOpen, projectId]);
 
+  // Закрытие по Escape
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (isEditingPlan) {
+          if (planSaveTimerRef.current) {
+            clearTimeout(planSaveTimerRef.current);
+          }
+          handleAutoSavePlan(planDraft);
+          setIsEditingPlan(false);
+        } else if (isEditingProject) {
+          setIsEditingProject(false);
+        } else if (editingStepId) {
+          setEditingStepId(null);
+        } else {
+          handleModalClose();
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, isEditingPlan, isEditingProject, editingStepId, planDraft, onClose]);
+
   if (!isOpen || !project) return null;
 
-  // Добавление шага (сохраняем в корзину для возможности разобрать)
+  // Добавление шага
   const handleAddStep = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newStepTitle.trim() || !window.gtdApi) return;
-
     try {
       await window.gtdApi.createTask({
         title: newStepTitle.trim(),
-        project_id: project.id,
         destination: 'inbox',
-        status: 'active',
+        project_id: project.id,
       });
       setNewStepTitle('');
       await loadProjectData();
@@ -109,11 +226,24 @@ export const ProjectDetailModal: React.FC<ProjectDetailModalProps> = ({
     }
   };
 
-  // Переключение статуса выполнения шага
+  // Переключение статуса проекта
+  const handleToggleProjectStatus = async () => {
+    if (!window.gtdApi) return;
+    try {
+      const newStatus = project.status === 'completed' ? 'active' : 'completed';
+      await window.gtdApi.updateProject(project.id, { status: newStatus });
+      await loadProjectData();
+      await onProjectUpdated();
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  // Переключение статуса задачи/шага проекта
   const handleToggleStep = async (step: Task) => {
     if (!window.gtdApi) return;
-    const newStatus = step.status === 'completed' ? 'active' : 'completed';
     try {
+      const newStatus = step.status === 'completed' ? 'active' : 'completed';
       await window.gtdApi.updateTask(step.id, { status: newStatus });
       await loadProjectData();
       await onProjectUpdated();
@@ -122,15 +252,12 @@ export const ProjectDetailModal: React.FC<ProjectDetailModalProps> = ({
     }
   };
 
-  // Начало редактирования шага
-  const handleStartEditStep = (step: Task) => {
-    setEditingStepId(step.id);
-    setEditingStepTitle(step.title);
-  };
-
-  // Сохранение отредактированного шага
+  // Сохранение отредактированного названия шага
   const handleSaveEditStep = async (stepId: string) => {
-    if (!window.gtdApi || !editingStepTitle.trim()) return;
+    if (!window.gtdApi || !editingStepTitle.trim()) {
+      setEditingStepId(null);
+      return;
+    }
     try {
       await window.gtdApi.updateTask(stepId, { title: editingStepTitle.trim() });
       setEditingStepId(null);
@@ -141,85 +268,21 @@ export const ProjectDetailModal: React.FC<ProjectDetailModalProps> = ({
     }
   };
 
+  const handleStartEditStep = (step: Task) => {
+    setEditingStepId(step.id);
+    setEditingStepTitle(step.title);
+  };
+
   // Удаление шага
   const handleDeleteStep = (step: Task) => {
     setDeleteStepTarget(step);
   };
 
   const handleConfirmDeleteStep = async () => {
-    if (!window.gtdApi || !deleteStepTarget) return;
-    const step = deleteStepTarget;
-
+    if (!deleteStepTarget || !window.gtdApi) return;
     try {
-      await window.gtdApi.deleteTask(step.id, false);
-      if (project.first_step_task_id === step.id) {
-        const remainingSteps = steps.filter((s) => s.id !== step.id);
-        const nextFirstStep = remainingSteps.length > 0 ? remainingSteps[0].id : null;
-        await window.gtdApi.updateProject(project.id, { first_step_task_id: nextFirstStep });
-      }
+      await window.gtdApi.deleteTask(deleteStepTarget.id);
       setDeleteStepTarget(null);
-      await loadProjectData();
-      await onProjectUpdated();
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
-  // Переключение статуса проекта (завершен / активен)
-  const handleToggleProjectStatus = async () => {
-    if (!window.gtdApi) return;
-    const newStatus = project.status === 'completed' ? 'active' : 'completed';
-    try {
-      await window.gtdApi.updateProject(project.id, { status: newStatus });
-      await loadProjectData();
-      await onProjectUpdated();
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
-  // Сохранение примерного плана
-  const handleSavePlan = async () => {
-    if (!window.gtdApi) return;
-    try {
-      await window.gtdApi.updateProject(project.id, { approximate_plan: planDraft });
-      setIsEditingPlan(false);
-      await loadProjectData();
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
-  // Сохранение настроек проекта (заголовок, описание, критерии)
-  const handleSaveProjectDetails = async () => {
-    if (!window.gtdApi) return;
-    if (!projectTitleDraft.trim()) {
-      alert('Пожалуйста, укажите название проекта.');
-      return;
-    }
-    if (!projectCriteriaDraft.trim()) {
-      alert('Пожалуйста, укажите критерий завершения проекта (обязательное поле).');
-      return;
-    }
-    try {
-      await window.gtdApi.updateProject(project.id, {
-        title: projectTitleDraft.trim(),
-        description: projectDescDraft.trim() || undefined,
-        completion_criteria: projectCriteriaDraft.trim(),
-      });
-      setIsEditingProject(false);
-      await loadProjectData();
-      await onProjectUpdated();
-    } catch (err: any) {
-      alert(err.message || 'Ошибка обновления проекта');
-    }
-  };
-
-  const handleTogglePin = async () => {
-    if (!project || !window.gtdApi) return;
-    try {
-      const isPinned = Boolean(project.is_pinned);
-      await window.gtdApi.updateProject(project.id, { is_pinned: isPinned ? 0 : 1 });
       await loadProjectData();
       await onProjectUpdated();
     } catch (err) {
@@ -244,72 +307,96 @@ export const ProjectDetailModal: React.FC<ProjectDetailModalProps> = ({
     }
   };
 
-  const activeSteps = steps.filter((s) => !s.deleted_at && s.destination !== 'trash');
-  const completedStepsCount = activeSteps.filter((s) => s.status === 'completed').length;
 
-  const sortedSteps = [...activeSteps].sort((a, b) => {
-    const aIsFirst = a.id === project.first_step_task_id;
-    const bIsFirst = b.id === project.first_step_task_id;
-    const aCompleted = a.status === 'completed';
-    const bCompleted = b.status === 'completed';
-
-    // 1. Невыполненный 1-й шаг всегда на самом верху
-    if (aIsFirst && !aCompleted) return -1;
-    if (bIsFirst && !bCompleted) return 1;
-
-    // 2. Невыполненные задачи выше выполненных
-    if (!aCompleted && bCompleted) return -1;
-    if (aCompleted && !bCompleted) return 1;
-
-    // 3. Выполненный 1-й шаг во главе списка выполненных
-    if (aIsFirst && aCompleted && bCompleted) return -1;
-    if (bIsFirst && aCompleted && bCompleted) return 1;
-
-    // 4. Порядок создания/следования
-    if (a.project_order !== b.project_order) {
-      return (a.project_order || 0) - (b.project_order || 0);
+  // Сохранение настроек проекта (заголовок, описание, критерии)
+  const handleSaveProjectDetails = async () => {
+    if (!window.gtdApi) return;
+    if (!projectTitleDraft.trim()) {
+      alert(isEn ? 'Please specify project title.' : 'Пожалуйста, укажите название проекта.');
+      return;
     }
-    return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
+    if (!projectCriteriaDraft.trim()) {
+      alert(isEn ? 'Please specify project completion criteria (required).' : 'Пожалуйста, укажите критерий завершения проекта (обязательное поле).');
+      return;
+    }
+    try {
+      await window.gtdApi.updateProject(project.id, {
+        title: projectTitleDraft.trim(),
+        description: projectDescDraft.trim() || undefined,
+        completion_criteria: projectCriteriaDraft.trim(),
+      });
+      setIsEditingProject(false);
+      await loadProjectData();
+      await onProjectUpdated();
+    } catch (err: any) {
+      alert(err.message || (isEn ? 'Failed to update project' : 'Ошибка обновления проекта'));
+    }
+  };
+
+  const handleTogglePin = async () => {
+    if (!project || !window.gtdApi) return;
+    try {
+      const nextPin = !Boolean(project.is_pinned);
+      await window.gtdApi.updateProject(project.id, { is_pinned: nextPin });
+      setProject({ ...project, is_pinned: nextPin });
+      await onProjectUpdated();
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  const activeSteps = steps.filter((s) => s.status === 'active');
+  const completedStepsCount = steps.filter((s) => s.status === 'completed').length;
+
+  // Сортировка шагов: 1-й шаг всегда сверху, далее незавершенные, далее завершенные
+  const sortedSteps = [...steps].sort((a, b) => {
+    if (a.id === project.first_step_task_id) return -1;
+    if (b.id === project.first_step_task_id) return 1;
+    if (a.status === 'active' && b.status === 'completed') return -1;
+    if (a.status === 'completed' && b.status === 'active') return 1;
+    return (a.project_order ?? 0) - (b.project_order ?? 0);
   });
 
   return (
     <>
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs animate-fadeIn select-none p-4">
+      <div 
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs animate-fadeIn select-none p-4"
+        onClick={handleModalClose}
+      >
         <div 
-          className="bg-white dark:bg-[#191919] text-zinc-900 dark:text-zinc-100 rounded-3xl shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden border border-zinc-200 dark:border-zinc-800 transition-colors"
+          className="bg-white dark:bg-[#191919] text-zinc-900 dark:text-zinc-100 rounded-3xl shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden border border-zinc-200 dark:border-zinc-800 transition-colors"
           onClick={(e) => e.stopPropagation()}
         >
           {/* Шапка проекта */}
-          <header className="px-6 py-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between bg-zinc-50 dark:bg-[#222222]">
-            <div className="flex items-center space-x-3.5 flex-1 min-w-0 mr-4">
-              <div className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${
-                project.status === 'completed' 
-                  ? 'bg-zinc-200 dark:bg-zinc-700 text-zinc-800 dark:text-zinc-200' 
-                  : 'bg-zinc-900 dark:bg-white text-white dark:text-zinc-900'
-              }`}>
+          <header className="px-6 py-5 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between bg-zinc-50 dark:bg-[#222222]">
+            <div className="flex items-center space-x-3.5 min-w-0 pr-4">
+              <div className="w-11 h-11 rounded-2xl bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 flex items-center justify-center shrink-0 shadow-sm">
                 <FolderKanban className="w-5 h-5" />
               </div>
-
-              <div className="flex-1 min-w-0">
+              <div className="min-w-0">
                 <div className="flex items-center space-x-2">
-                  <h2 className="text-base font-bold tracking-tight truncate">{project.title}</h2>
-                  <span className={`text-[10px] font-black px-2.5 py-0.5 rounded-full uppercase tracking-wider shrink-0 ${
-                    project.status === 'completed' 
-                      ? 'bg-zinc-200 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300' 
-                      : 'bg-zinc-900 dark:bg-white text-white dark:text-zinc-900'
+                  <h2 className="text-lg font-bold truncate tracking-tight text-zinc-900 dark:text-zinc-100">
+                    {project.title}
+                  </h2>
+                  <span className={`text-[10px] uppercase font-bold px-2 py-0.5 rounded-full border ${
+                    project.status === 'completed'
+                      ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800'
+                      : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 border-zinc-200 dark:border-zinc-700'
                   }`}>
-                    {project.status === 'completed' ? 'Завершен' : 'В работе'}
+                    {project.status === 'completed' ? (isEn ? 'Completed' : 'Завершен') : (isEn ? 'In progress' : 'В работе')}
                   </span>
                   <button
                     onClick={() => setIsEditingProject(!isEditingProject)}
                     className="text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 p-1 rounded-lg hover:bg-zinc-200/60 dark:hover:bg-zinc-700/60 transition-colors cursor-pointer"
-                    title="Редактировать проект"
+                    title={isEn ? 'Edit project' : 'Редактировать проект'}
                   >
                     <Edit2 className="w-3.5 h-3.5" />
                   </button>
                 </div>
                 <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                  Шагов выполнено: {completedStepsCount} из {activeSteps.length}
+                  {isEn 
+                    ? `Steps completed: ${completedStepsCount} of ${activeSteps.length + completedStepsCount}`
+                    : `Шагов выполнено: ${completedStepsCount} из ${activeSteps.length + completedStepsCount}`}
                 </p>
               </div>
             </div>
@@ -324,7 +411,7 @@ export const ProjectDetailModal: React.FC<ProjectDetailModalProps> = ({
                 }`}
               >
                 <CheckCircle2 className="w-4 h-4" />
-                <span>{project.status === 'completed' ? 'Вернуть в работу' : 'Завершить проект'}</span>
+                <span>{project.status === 'completed' ? (isEn ? 'Reopen Project' : 'Вернуть в работу') : (isEn ? 'Complete Project' : 'Завершить проект')}</span>
               </button>
 
               <button
@@ -334,7 +421,7 @@ export const ProjectDetailModal: React.FC<ProjectDetailModalProps> = ({
                     ? 'text-amber-500 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100'
                     : 'text-zinc-400 hover:text-amber-500 hover:bg-zinc-100 dark:hover:bg-zinc-800'
                 }`}
-                title={Boolean(project.is_pinned) ? 'Открепить проект' : 'Закрепить проект'}
+                title={Boolean(project.is_pinned) ? (isEn ? 'Unpin project' : 'Открепить проект') : (isEn ? 'Pin project' : 'Закрепить проект')}
               >
                 <Pin className={`w-4 h-4 ${Boolean(project.is_pinned) ? 'fill-amber-500' : ''}`} />
               </button>
@@ -342,13 +429,13 @@ export const ProjectDetailModal: React.FC<ProjectDetailModalProps> = ({
               <button
                 onClick={handleDeleteProject}
                 className="w-9 h-9 rounded-full flex items-center justify-center text-zinc-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
-                title="Удалить проект"
+                title={isEn ? 'Delete project' : 'Удалить проект'}
               >
                 <Trash2 className="w-4 h-4" />
               </button>
 
               <button
-                onClick={onClose}
+                onClick={handleModalClose}
                 className="w-9 h-9 rounded-full flex items-center justify-center text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
               >
                 <X className="w-5 h-5" />
@@ -362,10 +449,10 @@ export const ProjectDetailModal: React.FC<ProjectDetailModalProps> = ({
             {isEditingProject ? (
               <div className="p-4 bg-zinc-50 dark:bg-[#222222] rounded-2xl border border-zinc-200 dark:border-zinc-700 space-y-3">
                 <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-300">
-                  Редактирование проекта
+                  {isEn ? 'Edit Project' : 'Редактирование проекта'}
                 </h4>
                 <div>
-                  <label className="block text-xs font-semibold text-zinc-500 mb-1">Название проекта</label>
+                  <label className="block text-xs font-semibold text-zinc-500 mb-1">{isEn ? 'Project Title' : 'Название проекта'}</label>
                   <input
                     type="text"
                     value={projectTitleDraft}
@@ -378,7 +465,7 @@ export const ProjectDetailModal: React.FC<ProjectDetailModalProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-zinc-500 mb-1">Описание</label>
+                  <label className="block text-xs font-semibold text-zinc-500 mb-1">{isEn ? 'Description' : 'Описание'}</label>
                   <textarea
                     rows={2}
                     value={projectDescDraft}
@@ -394,7 +481,7 @@ export const ProjectDetailModal: React.FC<ProjectDetailModalProps> = ({
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-zinc-500 mb-1">
-                    Критерий завершения <span className="text-rose-500">*</span>
+                    {isEn ? 'Completion Criteria' : 'Критерий завершения'} <span className="text-rose-500">*</span>
                   </label>
                   <input
                     type="text"
@@ -405,7 +492,7 @@ export const ProjectDetailModal: React.FC<ProjectDetailModalProps> = ({
                       if ((e.ctrlKey || e.metaKey) && (e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter')) handleSaveProjectDetails();
                       if (e.key === 'Escape') setIsEditingProject(false);
                     }}
-                    placeholder="Что должно произойти, чтобы проект считался завершенным..."
+                    placeholder={isEn ? 'What must happen for this project to be considered done...' : 'Что должно произойти, чтобы проект считался завершенным...'}
                     className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#191919] border border-zinc-300 dark:border-zinc-700 text-xs"
                   />
                 </div>
@@ -414,13 +501,13 @@ export const ProjectDetailModal: React.FC<ProjectDetailModalProps> = ({
                     onClick={() => setIsEditingProject(false)}
                     className="px-4 py-1.5 rounded-full text-xs font-semibold text-zinc-500 hover:bg-zinc-200 dark:hover:bg-zinc-700 cursor-pointer"
                   >
-                    Отмена
+                    {isEn ? 'Cancel' : 'Отмена'}
                   </button>
                   <button
                     onClick={handleSaveProjectDetails}
                     className="px-4 py-1.5 rounded-full bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 text-xs font-bold shadow-sm cursor-pointer"
                   >
-                    Сохранить изменения
+                    {isEn ? 'Save Changes' : 'Сохранить изменения'}
                   </button>
                 </div>
               </div>
@@ -429,7 +516,7 @@ export const ProjectDetailModal: React.FC<ProjectDetailModalProps> = ({
                 {project.description && (
                   <div className="p-4 bg-zinc-50 dark:bg-[#222222] rounded-2xl border border-zinc-200 dark:border-zinc-800">
                     <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-500 block mb-1">
-                      Описание
+                      {isEn ? 'Description' : 'Описание'}
                     </span>
                     <p className="text-xs text-zinc-700 dark:text-zinc-300 leading-relaxed">{project.description}</p>
                   </div>
@@ -439,7 +526,7 @@ export const ProjectDetailModal: React.FC<ProjectDetailModalProps> = ({
                   <div className="p-4 bg-zinc-50 dark:bg-[#222222] rounded-2xl border border-zinc-200 dark:border-zinc-800">
                     <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-400 flex items-center space-x-1 mb-1">
                       <FileCheck className="w-4 h-4" />
-                      <span>Критерии завершения</span>
+                      <span>{isEn ? 'Completion Criteria' : 'Критерии завершения'}</span>
                     </span>
                     <p className="text-xs text-zinc-800 dark:text-zinc-200 leading-relaxed font-semibold">
                       {project.completion_criteria}
@@ -449,41 +536,64 @@ export const ProjectDetailModal: React.FC<ProjectDetailModalProps> = ({
               </div>
             )}
 
-            {/* Примерный план */}
+            {/* Примерный план с автоматическим сохранением */}
             <div className="p-4 bg-zinc-50 dark:bg-[#222222] rounded-2xl border border-zinc-200 dark:border-zinc-800">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-xs font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 flex items-center space-x-1.5">
                   <ListTodo className="w-4 h-4" />
-                  <span>Примерный план действий</span>
+                  <span>{isEn ? 'Approximate Plan' : 'Примерный план действий'}</span>
                 </span>
-                <button
-                  onClick={() => {
-                    if (isEditingPlan) handleSavePlan();
-                    else setIsEditingPlan(true);
-                  }}
-                  className="text-xs font-bold text-zinc-800 dark:text-zinc-200 hover:underline cursor-pointer"
-                >
-                  {isEditingPlan ? 'Сохранить план' : 'Редактировать план'}
-                </button>
+                <div className="flex items-center space-x-2.5">
+                  {planSaveStatus === 'saving' && (
+                    <span className="text-[11px] text-zinc-400 dark:text-zinc-500 flex items-center space-x-1 animate-pulse select-none">
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                      <span>{isEn ? 'Saving...' : 'Сохранение...'}</span>
+                    </span>
+                  )}
+                  {planSaveStatus === 'saved' && (
+                    <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium flex items-center space-x-1 select-none">
+                      <Check className="w-3 h-3" />
+                      <span>{isEn ? 'Saved' : 'Сохранено'}</span>
+                    </span>
+                  )}
+                  <button
+                    onClick={() => {
+                      if (isEditingPlan) handleSavePlan();
+                      else setIsEditingPlan(true);
+                    }}
+                    className="text-xs font-bold text-zinc-800 dark:text-zinc-200 hover:underline cursor-pointer"
+                  >
+                    {isEditingPlan ? (isEn ? 'Done' : 'Готово') : (isEn ? 'Edit Plan' : 'Редактировать план')}
+                  </button>
+                </div>
               </div>
 
             {isEditingPlan ? (
               <textarea
                 rows={4}
                 value={planDraft}
-                onChange={(e) => setPlanDraft(e.target.value)}
+                onChange={(e) => handlePlanChange(e.target.value)}
+                onBlur={handlePlanBlur}
                 onKeyDown={(e) => {
                   if ((e.ctrlKey || e.metaKey) && (e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter')) {
                     e.preventDefault();
                     handleSavePlan();
                   }
                 }}
-                className="w-full p-3 bg-white dark:bg-[#191919] border border-zinc-300 dark:border-zinc-700 rounded-xl text-xs font-mono focus:ring-1 focus:ring-zinc-500 focus:outline-none"
+                placeholder={isEn ? '1. Research options\n2. Compare pricing...' : '1. Найти варианты\n2. Сравнить условия...'}
+                className="w-full p-3 bg-white dark:bg-[#191919] border border-zinc-300 dark:border-zinc-700 rounded-xl text-xs font-mono focus:ring-1 focus:ring-zinc-500 focus:outline-none transition-colors"
+                autoFocus
               />
             ) : (
-              <pre className="text-xs text-zinc-600 dark:text-zinc-400 whitespace-pre-wrap font-sans leading-relaxed">
-                {project.approximate_plan || 'Примерный план не задан.'}
-              </pre>
+              <div
+                onClick={() => setIsEditingPlan(true)}
+                className="cursor-pointer group rounded-xl p-1 -m-1 hover:bg-zinc-100/50 dark:hover:bg-zinc-800/40 transition-colors"
+                title={isEn ? 'Click to edit plan' : 'Нажмите, чтобы редактировать план'}
+              >
+                <pre className="text-xs text-zinc-600 dark:text-zinc-400 whitespace-pre-wrap font-sans leading-relaxed group-hover:text-zinc-800 dark:group-hover:text-zinc-200 transition-colors">
+                  {project.approximate_plan || (isEn ? 'Approximate plan not specified. Click to add.' : 'Примерный план не задан. Нажмите, чтобы добавить.')}
+                </pre>
+              </div>
             )}
           </div>
 
@@ -491,7 +601,7 @@ export const ProjectDetailModal: React.FC<ProjectDetailModalProps> = ({
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                Шаги и действия проекта ({steps.length}) • <span className="normal-case text-[11px] font-normal text-zinc-400">Кликните ПКМ по задаче для меню</span>
+                {isEn ? `Project Steps & Actions (${steps.length})` : `Шаги и действия проекта (${steps.length})`} • <span className="normal-case text-[11px] font-normal text-zinc-400">{isEn ? 'Right-click task for menu' : 'Кликните ПКМ по задаче для меню'}</span>
               </h3>
             </div>
 
@@ -501,7 +611,7 @@ export const ProjectDetailModal: React.FC<ProjectDetailModalProps> = ({
                 type="text"
                 value={newStepTitle}
                 onChange={(e) => setNewStepTitle(e.target.value)}
-                placeholder="Добавить следующий шаг проекта..."
+                placeholder={isEn ? 'Add next project step...' : 'Добавить следующий шаг проекта...'}
                 className="flex-1 px-4 py-2.5 rounded-full bg-zinc-100 dark:bg-[#222222] border border-zinc-200 dark:border-zinc-700 text-xs focus:outline-none transition-all placeholder:text-zinc-400 text-zinc-900 dark:text-zinc-100"
               />
               <button
@@ -510,7 +620,7 @@ export const ProjectDetailModal: React.FC<ProjectDetailModalProps> = ({
                 className="px-5 py-2.5 bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:hover:bg-zinc-200 disabled:opacity-40 text-white dark:text-zinc-900 rounded-full text-xs font-bold flex items-center space-x-1 shadow-sm cursor-pointer transition-all active:scale-95"
               >
                 <Plus className="w-4 h-4" />
-                <span>Добавить</span>
+                <span>{isEn ? 'Add' : 'Добавить'}</span>
               </button>
             </form>
 
@@ -552,14 +662,14 @@ export const ProjectDetailModal: React.FC<ProjectDetailModalProps> = ({
                         <button
                           onClick={() => handleSaveEditStep(step.id)}
                           className="p-1.5 rounded-lg bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 hover:opacity-90 cursor-pointer"
-                          title="Сохранить"
+                          title={isEn ? 'Save' : 'Сохранить'}
                         >
                           <Check className="w-3.5 h-3.5" />
                         </button>
                         <button
                           onClick={() => setEditingStepId(null)}
                           className="p-1.5 rounded-lg hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-400 cursor-pointer"
-                          title="Отмена"
+                          title={isEn ? 'Cancel' : 'Отмена'}
                         >
                           <X className="w-3.5 h-3.5" />
                         </button>
@@ -571,7 +681,7 @@ export const ProjectDetailModal: React.FC<ProjectDetailModalProps> = ({
                             <Checkbox
                               checked={step.status === 'completed'}
                               onChange={() => handleToggleStep(step)}
-                              title="Отметить выполненным"
+                              title={isEn ? 'Mark as completed' : 'Отметить выполненным'}
                             />
                           </div>
                           <div className="flex-1 min-w-0">
@@ -581,7 +691,7 @@ export const ProjectDetailModal: React.FC<ProjectDetailModalProps> = ({
                               </span>
                               {step.id === project.first_step_task_id && (
                                 <span className="text-[10px] px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 border border-zinc-300 dark:border-zinc-700 font-bold shrink-0 self-start mt-0.5">
-                                  1-й шаг
+                                  {isEn ? '1st step' : '1-й шаг'}
                                 </span>
                               )}
                             </div>
@@ -597,13 +707,13 @@ export const ProjectDetailModal: React.FC<ProjectDetailModalProps> = ({
                           {step.destination === 'inbox' && (
                             <span className="flex items-center space-x-1 px-2.5 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-700 text-[10px] font-bold">
                               <Inbox className="w-3 h-3" />
-                              <span>В корзине</span>
+                              <span>{isEn ? 'Inbox' : 'В корзине'}</span>
                             </span>
                           )}
                           {step.destination === 'next_actions' && (
                             <span className="flex items-center space-x-1 px-2.5 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-700 text-[10px] font-bold">
                               <CheckSquare className="w-3 h-3" />
-                              <span>Текущие</span>
+                              <span>{isEn ? 'Next' : 'Текущие'}</span>
                             </span>
                           )}
                           {step.destination === 'calendar' && (
@@ -615,7 +725,7 @@ export const ProjectDetailModal: React.FC<ProjectDetailModalProps> = ({
                           {step.destination === 'waiting_for' && (
                             <span className="flex items-center space-x-1 px-2.5 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-700 text-[10px] font-bold">
                               <UserCheck className="w-3 h-3" />
-                              <span>{step.delegated_to || 'Ожидание'}</span>
+                              <span>{step.delegated_to || (isEn ? 'Waiting' : 'Ожидание')}</span>
                             </span>
                           )}
 
@@ -628,10 +738,10 @@ export const ProjectDetailModal: React.FC<ProjectDetailModalProps> = ({
                                 onProcessStep(step);
                               }}
                               className="flex items-center space-x-1 px-3 py-1 rounded-full bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:hover:bg-zinc-100 text-white dark:text-zinc-900 text-[11px] font-bold transition-all shadow-xs active:scale-95 cursor-pointer"
-                              title="Разобрать шаг по алгоритму ГТД"
+                              title={isEn ? 'Process step with GTD wizard' : 'Разобрать шаг по алгоритму ГТД'}
                             >
                               <Play className="w-3 h-3 fill-current" />
-                              <span>Разобрать</span>
+                              <span>{isEn ? 'Process' : 'Разобрать'}</span>
                             </button>
                           )}
 
@@ -640,14 +750,14 @@ export const ProjectDetailModal: React.FC<ProjectDetailModalProps> = ({
                             <button
                               onClick={() => handleStartEditStep(step)}
                               className="p-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-600 dark:text-zinc-300 transition-colors cursor-pointer"
-                              title="Редактировать название (или нажмите ПКМ)"
+                              title={isEn ? 'Edit title (or right-click)' : 'Редактировать название (или нажмите ПКМ)'}
                             >
                               <Edit2 className="w-3.5 h-3.5" />
                             </button>
                             <button
                               onClick={() => handleDeleteStep(step)}
                               className="p-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-800 hover:bg-rose-100 dark:hover:bg-rose-950/40 text-zinc-400 hover:text-rose-600 dark:hover:text-rose-400 transition-colors cursor-pointer"
-                              title="Удалить шаг (или нажмите ПКМ)"
+                              title={isEn ? 'Delete step (or right-click)' : 'Удалить шаг (или нажмите ПКМ)'}
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -673,6 +783,7 @@ export const ProjectDetailModal: React.FC<ProjectDetailModalProps> = ({
       onDelete={(t) => handleDeleteStep(t)}
       onToggleStatus={(t) => handleToggleStep(t)}
       onProcess={onProcessStep ? (t) => { onClose(); onProcessStep(t); } : undefined}
+      language={language}
     />
 
     {/* Красивое окно подтверждения удаления шага проекта */}
@@ -682,6 +793,7 @@ export const ProjectDetailModal: React.FC<ProjectDetailModalProps> = ({
       isPermanent={false}
       onClose={() => setDeleteStepTarget(null)}
       onConfirm={handleConfirmDeleteStep}
+      language={language}
     />
 
     {/* Красивое окно подтверждения удаления проекта */}
@@ -691,6 +803,7 @@ export const ProjectDetailModal: React.FC<ProjectDetailModalProps> = ({
       isPermanent={true}
       onClose={() => setIsDeleteProjectOpen(false)}
       onConfirm={handleConfirmDeleteProject}
+      language={language}
     />
   </>
   );

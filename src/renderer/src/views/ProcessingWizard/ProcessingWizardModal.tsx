@@ -22,6 +22,7 @@ import { GTDAnswer } from '@domain/gtd/types';
 import { CustomDatePicker } from '../../components/CustomDatePicker';
 import { CustomTimePicker } from '../../components/CustomTimePicker';
 import { SelectProjectModal } from '../../components/SelectProjectModal';
+import { Language } from '../../i18n/translations';
 
 interface ProcessingWizardModalProps {
   isOpen: boolean;
@@ -32,6 +33,7 @@ interface ProcessingWizardModalProps {
   initialQuestion?: GTDQuestionId;
   onTaskUpdated: () => Promise<void>;
   onCreateProjectRequested?: (sourceTask: Task) => void;
+  language?: Language;
 }
 
 export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
@@ -43,7 +45,9 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
   initialQuestion,
   onTaskUpdated,
   onCreateProjectRequested,
+  language,
 }) => {
+  const isEn = (language || (typeof localStorage !== 'undefined' ? localStorage.getItem('gtd-language') : 'ru')) === 'en';
   const todayStr = new Date().toISOString().split('T')[0];
   const [currentTask, setCurrentTask] = useState<Task | null>(null);
   const [currentQuestion, setCurrentQuestion] = useState<GTDQuestionId>('WHAT_IS_IT');
@@ -329,7 +333,7 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
         }
       }
     } catch (err: any) {
-      alert(err.message || 'Ошибка при обработке шага');
+      alert(err.message || (isEn ? 'Error processing step' : 'Ошибка при обработке шага'));
     }
   };
 
@@ -427,7 +431,7 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
         await onTaskUpdated();
       }
     } catch (err: any) {
-      alert(err.message || 'Ошибка создания проекта');
+      alert(err.message || (isEn ? 'Failed to create project' : 'Ошибка создания проекта'));
     } finally {
       setIsCreatingProject(false);
     }
@@ -435,7 +439,7 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
 
   const isProjectFirstStepReview = Boolean(initialTask?.project_id || historyStack.includes('CREATE_PROJECT_FORM'));
   const progress = GTDStateMachine.getStepNumber(currentQuestion, isProjectFirstStepReview);
-  const questionTitle = GTDStateMachine.getQuestionTitle(currentQuestion);
+  const questionTitle = GTDStateMachine.getQuestionTitle(currentQuestion, isEn ? 'en' : 'ru');
   const currentProject = currentTask?.project_id ? projects.find((p) => p.id === currentTask.project_id) : null;
 
   return (
@@ -451,7 +455,7 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
                   <button
                     onClick={handleStepBack}
                     className="p-1.5 rounded-full text-zinc-600 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-white hover:bg-zinc-200/70 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-                    title="Назад к предыдущему вопросу (Backspace)"
+                    title={isEn ? 'Back to previous question (Backspace)' : 'Назад к предыдущему вопросу (Backspace)'}
                   >
                     <ArrowLeft className="w-4 h-4" />
                   </button>
@@ -468,14 +472,14 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
                 <button
                   onClick={handleSkipCurrentTask}
                   className="p-2 rounded-full text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white hover:bg-zinc-200/70 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-                  title="Пропустить задачу (разобрать позже)"
+                  title={isEn ? 'Skip task (process later)' : 'Пропустить задачу (разобрать позже)'}
                 >
                   <ArrowRight className="w-5 h-5" />
                 </button>
                 <button
                   onClick={handlePause}
                   className="p-2 rounded-full text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white hover:bg-zinc-200/70 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-                  title="Приостановить и закрыть разбор (Esc)"
+                  title={isEn ? 'Pause and close wizard (Esc)' : 'Приостановить и закрыть разбор (Esc)'}
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -499,44 +503,50 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
             <button
               onClick={onClose}
               className="absolute top-0 right-0 p-2 rounded-full text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-              title="Закрыть"
+              title={isEn ? 'Close' : 'Закрыть'}
             >
               <X className="w-5 h-5" />
             </button>
             <div className="w-16 h-16 rounded-3xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mb-4 shadow-sm">
               <CheckCircle2 className="w-8 h-8" />
             </div>
-            <h3 className="text-xl font-extrabold text-zinc-900 dark:text-zinc-100 mb-2">Корзина полностью разобрана!</h3>
+            <h3 className="text-xl font-extrabold text-zinc-900 dark:text-zinc-100 mb-2">
+              {isEn ? 'Inbox is completely clear!' : 'Корзина полностью разобрана!'}
+            </h3>
             <p className="text-sm text-zinc-500 dark:text-zinc-400 max-w-md mb-6">
-              Все задачи распределены по соответствующим разделам и готовы к выполнению.
+              {isEn ? 'All items are organized into their respective sections and ready for action.' : 'Все задачи распределены по соответствующим разделам и готовы к выполнению.'}
             </p>
             <button
               ref={primaryButtonRef}
               onClick={onClose}
               className="px-6 py-2.5 rounded-full bg-indigo-600 hover:bg-indigo-700 dark:bg-purple-600 dark:hover:bg-purple-500 text-white font-bold text-xs shadow-md transition-all cursor-pointer focus:ring-4 focus:ring-indigo-500/50 outline-none"
             >
-              Вернуться к делам
+              {isEn ? 'Return to tasks' : 'Вернуться к делам'}
             </button>
           </div>
         ) : currentQuestion === 'CREATE_PROJECT_FORM' ? (
           /* Экран создания проекта (в точности как на втором скриншоте: 1 слайдер, без двойных рамок) */
           <div className="flex-1 overflow-y-auto px-8 py-6 space-y-4 custom-scrollbar">
             <div>
-              <h2 className="text-lg font-bold tracking-tight text-zinc-900 dark:text-zinc-100">Новый проект</h2>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400">Желаемый результат из нескольких действий</p>
+              <h2 className="text-lg font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
+                {isEn ? 'New Project' : 'Новый проект'}
+              </h2>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                {isEn ? 'Desired outcome requiring multiple actions' : 'Желаемый результат из нескольких действий'}
+              </p>
             </div>
 
             {/* НАЗВАНИЕ ПРОЕКТА * */}
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-400 mb-1.5">
-                Название проекта <span className="text-rose-500">*</span>
+                {isEn ? 'Project Title' : 'Название проекта'} <span className="text-rose-500">*</span>
               </label>
               <input
                 type="text"
                 required
                 value={projectTitleDraft}
                 onChange={(e) => setProjectTitleDraft(e.target.value)}
-                placeholder="Например: Запустить интернет-магазин"
+                placeholder={isEn ? 'e.g. Launch online store' : 'Например: Запустить интернет-магазин'}
                 className="w-full px-4 py-2.5 rounded-2xl bg-zinc-100 dark:bg-zinc-800/70 border border-transparent focus:border-indigo-500 dark:focus:border-purple-400 text-sm focus:outline-none transition-all placeholder:text-zinc-400 text-zinc-900 dark:text-zinc-100"
               />
             </div>
@@ -544,13 +554,13 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
             {/* ОПИСАНИЕ (НЕОБЯЗАТЕЛЬНО) */}
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-400 mb-1.5">
-                Описание (необязательно)
+                {isEn ? 'Description (optional)' : 'Описание (необязательно)'}
               </label>
               <textarea
                 rows={2}
                 value={projectDescDraft}
                 onChange={(e) => setProjectDescDraft(e.target.value)}
-                placeholder="Контекст или детали..."
+                placeholder={isEn ? 'Context or details...' : 'Контекст или детали...'}
                 className="w-full px-4 py-2 rounded-2xl bg-zinc-100 dark:bg-zinc-800/70 border border-transparent focus:border-indigo-500 dark:focus:border-purple-400 text-xs focus:outline-none resize-none placeholder:text-zinc-400 text-zinc-900 dark:text-zinc-100"
               />
             </div>
@@ -558,13 +568,15 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
             {/* ПЕРВЫЙ СЛЕДУЮЩИЙ ШАГ * (в фиолетовой рамке) */}
             <div className="p-4 bg-indigo-50/60 dark:bg-purple-950/30 rounded-2xl border border-indigo-100 dark:border-purple-900/50 space-y-2">
               <label className="block text-xs font-bold uppercase tracking-wider text-indigo-900 dark:text-purple-200">
-                Первый следующий шаг <span className="text-rose-500">*</span>
+                {isEn ? 'First Next Action' : 'Первый следующий шаг'} <span className="text-rose-500">*</span>
               </label>
 
               <div className="flex items-start space-x-2 text-xs text-indigo-900 dark:text-purple-200 bg-indigo-100/70 dark:bg-purple-900/40 p-3 rounded-xl">
                 <AlertCircle className="w-4 h-4 shrink-0 text-indigo-600 dark:text-purple-400 mt-0.5" />
                 <span>
-                  <strong>Правило ГТД:</strong> Первый шаг должен быть одним конкретным действием, которое можно выполнить без дополнительного разложения на несколько шагов.
+                  <strong>{isEn ? 'GTD Rule:' : 'Правило ГТД:'}</strong> {isEn
+                    ? 'The first step must be a concrete physical action that can be executed directly without further planning.'
+                    : 'Первый шаг должен быть одним конкретным действием, которое можно выполнить без дополнительного разложения на несколько шагов.'}
                 </span>
               </div>
 
@@ -573,7 +585,7 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
                 required
                 value={projectFirstStepDraft}
                 onChange={(e) => setProjectFirstStepDraft(e.target.value)}
-                placeholder="Например: Запросить прайс-лист у поставщика"
+                placeholder={isEn ? 'e.g. Request price list from supplier' : 'Например: Запросить прайс-лист у поставщика'}
                 className="w-full px-4 py-2.5 rounded-xl bg-white dark:bg-zinc-800 border border-indigo-200 dark:border-purple-800/80 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400"
               />
             </div>
@@ -581,13 +593,13 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
             {/* ПРИМЕРНЫЙ ПЛАН ДЕЙСТВИЙ */}
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-400 mb-1.5">
-                Примерный план действий
+                {isEn ? 'Approximate Plan' : 'Примерный план действий'}
               </label>
               <textarea
                 rows={3}
                 value={projectApproximatePlanDraft}
                 onChange={(e) => setProjectApproximatePlanDraft(e.target.value)}
-                placeholder="1. Найти варианты&#10;2. Сравнить условия..."
+                placeholder={isEn ? '1. Research options\n2. Compare pricing...' : '1. Найти варианты\n2. Сравнить условия...'}
                 className="w-full px-4 py-2 rounded-2xl bg-zinc-100 dark:bg-zinc-800/70 border border-transparent focus:border-indigo-500 dark:focus:border-purple-400 text-xs focus:outline-none font-mono resize-none text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400"
               />
             </div>
@@ -595,14 +607,14 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
             {/* КРИТЕРИИ ЗАВЕРШЕНИЯ * */}
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-400 mb-1.5">
-                Критерии завершения <span className="text-rose-500">*</span>
+                {isEn ? 'Completion Criteria' : 'Критерии завершения'} <span className="text-rose-500">*</span>
               </label>
               <input
                 type="text"
                 required
                 value={projectCriteriaDraft}
                 onChange={(e) => setProjectCriteriaDraft(e.target.value)}
-                placeholder="Когда проект считается закрытым? (обязательно)"
+                placeholder={isEn ? 'When is this project considered completed? (required)' : 'Когда проект считается закрытым? (обязательно)'}
                 className="w-full px-4 py-2.5 rounded-2xl bg-zinc-100 dark:bg-zinc-800/70 border border-transparent focus:border-indigo-500 dark:focus:border-purple-400 text-sm focus:outline-none text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400"
               />
             </div>
@@ -614,7 +626,7 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
                 onClick={handleStepBack}
                 className="px-5 py-2.5 rounded-full text-xs font-semibold text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
               >
-                Отмена (Esc)
+                {isEn ? 'Cancel (Esc)' : 'Отмена (Esc)'}
               </button>
               <button
                 ref={primaryButtonRef}
@@ -628,7 +640,7 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
                 }
                 className="flex items-center space-x-2 px-6 py-2.5 rounded-full bg-indigo-600 hover:bg-indigo-700 dark:bg-purple-600 dark:hover:bg-purple-500 disabled:opacity-50 text-white text-xs font-bold shadow-md cursor-pointer transition-all active:scale-95 outline-none"
               >
-                <span>{isCreatingProject ? 'Создание...' : 'Создать и обработать 1-й шаг'}</span>
+                <span>{isCreatingProject ? (isEn ? 'Creating...' : 'Создание...') : (isEn ? 'Create & Process 1st Step' : 'Создать и обработать 1-й шаг')}</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             </div>
@@ -640,7 +652,11 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
               <div className="text-[11px] font-bold uppercase tracking-wider text-indigo-600 dark:text-purple-400 mb-1.5 flex items-center space-x-1.5">
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>
-                  {currentTask.project_id ? (currentProject ? `Шаг проекта «${currentProject.title}»` : 'Шаг проекта') : 'Текущая задача для обработки'}
+                  {currentTask.project_id 
+                    ? (currentProject 
+                        ? (isEn ? `Project step: "${currentProject.title}"` : `Шаг проекта «${currentProject.title}»`) 
+                        : (isEn ? 'Project step' : 'Шаг проекта')) 
+                    : (isEn ? 'Current task to process' : 'Текущая задача для обработки')}
                 </span>
               </div>
               <h2 className="text-lg font-bold text-zinc-900 dark:text-zinc-100 leading-snug">{currentTask.title}</h2>
@@ -661,13 +677,13 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
                 {currentQuestion === 'WHAT_IS_IT' && (
                   <div className="w-full space-y-5 max-w-lg mx-auto text-left">
                     <p className="text-xs text-zinc-500 dark:text-zinc-400 text-center">
-                      Разберись, что это, и добавь пояснение, если нужно.
+                      {isEn ? 'Clarify what this item is, and add notes or criteria if needed.' : 'Разберись, что это, и добавь пояснение, если нужно.'}
                     </p>
                     <div>
                       <textarea
                         value={taskNotes}
                         onChange={(e) => setTaskNotes(e.target.value)}
-                        placeholder="Пояснение, детали, ссылки или критерии..."
+                        placeholder={isEn ? 'Explanation, details, links, or criteria...' : 'Пояснение, детали, ссылки или критерии...'}
                         rows={4}
                         className="w-full px-4 py-3 rounded-2xl bg-white dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700 text-sm focus:ring-2 focus:ring-indigo-500 dark:focus:ring-purple-500 focus:outline-none resize-none text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400"
                       />
@@ -685,14 +701,14 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
                         }}
                         className="py-3.5 px-6 rounded-2xl bg-indigo-600 hover:bg-indigo-700 dark:bg-purple-600 dark:hover:bg-purple-500 text-white font-bold text-sm shadow-md transition-all active:scale-[0.98] cursor-pointer text-center focus:ring-4 focus:ring-indigo-500/50 outline-none"
                       >
-                        Продолжить
+                        {isEn ? 'Continue' : 'Продолжить'}
                       </button>
                       <button
                         ref={noButtonRef}
                         onClick={() => handleStepAnswer('SKIP')}
                         className="py-3.5 px-6 rounded-2xl border-2 border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-750 text-zinc-700 dark:text-zinc-300 font-bold text-sm transition-all active:scale-[0.98] cursor-pointer text-center focus:ring-4 focus:ring-zinc-400 outline-none"
                       >
-                        Пропустить
+                        {isEn ? 'Skip' : 'Пропустить'}
                       </button>
                     </div>
                   </div>
@@ -706,14 +722,14 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
                       onClick={() => handleStepAnswer('YES')}
                       className="py-5 px-6 rounded-3xl border-2 border-emerald-500 bg-emerald-50/50 dark:bg-emerald-950/40 hover:bg-emerald-500 text-emerald-800 dark:text-emerald-300 hover:text-white font-bold text-lg shadow-sm transition-all active:scale-[0.98] cursor-pointer flex items-center justify-center space-x-2 focus:ring-4 focus:ring-emerald-500/50 outline-none"
                     >
-                      <span>Да</span>
+                      <span>{isEn ? 'Yes' : 'Да'}</span>
                     </button>
                     <button
                       ref={noButtonRef}
                       onClick={() => handleStepAnswer('NO')}
                       className="py-5 px-6 rounded-3xl border-2 border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 hover:bg-zinc-700 text-zinc-700 dark:text-zinc-200 hover:text-white font-bold text-lg shadow-sm transition-all active:scale-[0.98] cursor-pointer focus:ring-4 focus:ring-zinc-400 dark:focus:ring-zinc-500 outline-none"
                     >
-                      Нет
+                      {isEn ? 'No' : 'Нет'}
                     </button>
                   </div>
                 )}
@@ -727,14 +743,14 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
                         onClick={() => handleStepAnswer('YES')}
                         className="py-5 px-6 rounded-3xl border-2 border-emerald-500 bg-emerald-50/50 dark:bg-emerald-950/40 hover:bg-emerald-500 text-emerald-800 dark:text-emerald-300 hover:text-white font-bold text-lg shadow-sm transition-all active:scale-[0.98] cursor-pointer flex items-center justify-center space-x-2 focus:ring-4 focus:ring-emerald-500/50 outline-none"
                       >
-                        <span>Да</span>
+                        <span>{isEn ? 'Yes' : 'Да'}</span>
                       </button>
                       <button
                         ref={noButtonRef}
                         onClick={() => handleStepAnswer('NO')}
                         className="py-5 px-6 rounded-3xl border-2 border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 hover:bg-zinc-700 text-zinc-700 dark:text-zinc-200 hover:text-white font-bold text-lg shadow-sm transition-all active:scale-[0.98] cursor-pointer focus:ring-4 focus:ring-zinc-400 dark:focus:ring-zinc-500 outline-none"
                       >
-                        Нет
+                        {isEn ? 'No' : 'Нет'}
                       </button>
                     </div>
 
@@ -744,7 +760,7 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
                       className="w-full py-4 px-6 rounded-3xl border-2 border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-750 text-purple-600 dark:text-purple-400 font-bold text-base shadow-sm transition-all active:scale-[0.98] cursor-pointer flex items-center justify-center space-x-2 focus:ring-4 focus:ring-purple-500/40 outline-none"
                     >
                       <FolderKanban className="w-5 h-5 shrink-0" />
-                      <span>Да, выбрать проект</span>
+                      <span>{isEn ? 'Yes, choose project' : 'Да, выбрать проект'}</span>
                     </button>
                   </div>
                 )}
@@ -758,9 +774,9 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
                       className="p-6 rounded-3xl border-2 border-zinc-200 dark:border-zinc-800 hover:border-rose-400 bg-white dark:bg-zinc-850 hover:bg-rose-50/50 dark:hover:bg-rose-950/30 text-left transition-all group cursor-pointer focus:ring-4 focus:ring-rose-500/30 outline-none"
                     >
                       <Trash2 className="w-8 h-8 text-rose-500 mb-3 group-hover:scale-110 transition-transform" />
-                      <h4 className="font-bold text-zinc-800 dark:text-zinc-200 text-base mb-1">Мусор</h4>
+                      <h4 className="font-bold text-zinc-800 dark:text-zinc-200 text-base mb-1">{isEn ? 'Trash' : 'Мусор'}</h4>
                       <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                        Задача неактуальна и не требует сохранения информации.
+                        {isEn ? 'Item is not actionable and no longer needed.' : 'Задача неактуальна и не требует сохранения информации.'}
                       </p>
                     </button>
 
@@ -770,9 +786,9 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
                       className="p-6 rounded-3xl border-2 border-zinc-200 dark:border-zinc-800 hover:border-indigo-400 bg-white dark:bg-zinc-850 hover:bg-indigo-50/50 dark:hover:bg-indigo-950/30 text-left transition-all group cursor-pointer focus:ring-4 focus:ring-indigo-500/30 outline-none"
                     >
                       <FileText className="w-8 h-8 text-indigo-500 mb-3 group-hover:scale-110 transition-transform" />
-                      <h4 className="font-bold text-zinc-800 dark:text-zinc-200 text-base mb-1">Заметки</h4>
+                      <h4 className="font-bold text-zinc-800 dark:text-zinc-200 text-base mb-1">{isEn ? 'Notes' : 'Заметки'}</h4>
                       <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                        Действия не требуется, но справочная информация полезна на будущее.
+                        {isEn ? 'No action needed now, but reference information is useful for the future.' : 'Действия не требуется, но справочная информация полезна на будущее.'}
                       </p>
                     </button>
                   </div>
@@ -783,49 +799,49 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
                   <div className="w-full bg-zinc-50 dark:bg-zinc-800/60 p-6 rounded-3xl border border-zinc-200 dark:border-zinc-700 space-y-4 text-left">
                     <div>
                       <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-400 mb-1">
-                        Кому поручено дело? <span className="text-rose-500">*</span>
+                        {isEn ? 'Who is assigned?' : 'Кому поручено дело?'} <span className="text-rose-500">*</span>
                       </label>
                       <input
                         type="text"
                         required
                         value={delegatedTo}
                         onChange={(e) => setDelegatedTo(e.target.value)}
-                        placeholder="Имя, должность или контакт..."
+                        placeholder={isEn ? 'Name, role, or contact...' : 'Имя, должность или контакт...'}
                         className="w-full px-4 py-2.5 rounded-2xl bg-white dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none"
                       />
                     </div>
                     <div>
                       <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-400 mb-1">
-                        Ожидаемый результат
+                        {isEn ? 'Expected result' : 'Ожидаемый результат'}
                       </label>
                       <input
                         type="text"
                         value={waitingFor}
                         onChange={(e) => setWaitingFor(e.target.value)}
-                        placeholder="Что конкретно должен предоставить ответственный..."
+                        placeholder={isEn ? 'What specifically must be delivered...' : 'Что конкретно должен предоставить ответственный...'}
                         className="w-full px-4 py-2 rounded-2xl bg-white dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none"
                       />
                     </div>
                     <div className="grid grid-cols-2 gap-3">
                       <div>
                         <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-400 mb-1">
-                          Дата от
+                          {isEn ? 'Start date' : 'Дата от'}
                         </label>
                         <CustomDatePicker
                           value={delegatedDate}
                           onChange={setDelegatedDate}
-                          placeholder="Дата начала"
+                          placeholder={isEn ? 'Start date' : 'Дата начала'}
                         />
                       </div>
                       <div>
                         <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-400 mb-1">
-                          Дата проверки
+                          {isEn ? 'Review date' : 'Дата проверки'}
                         </label>
                         <CustomDatePicker
                           value={checkDate}
                           onChange={setCheckDate}
                           minDate={todayStr}
-                          placeholder="Выберите дату"
+                          placeholder={isEn ? 'Select date' : 'Выберите дату'}
                           align="right"
                         />
                       </div>
@@ -833,7 +849,7 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
                     <button
                       onClick={() => {
                         if (checkDate && checkDate < todayStr) {
-                          alert('Дата проверки не может быть раньше сегодняшнего дня.');
+                          alert(isEn ? 'Review date cannot be earlier than today.' : 'Дата проверки не может быть раньше сегодняшнего дня.');
                           return;
                         }
                         handleStepAnswer('SUBMIT_DELEGATION', {
@@ -846,7 +862,7 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
                       disabled={!delegatedTo.trim()}
                       className="w-full py-3 rounded-full bg-indigo-600 hover:bg-indigo-700 dark:bg-purple-600 dark:hover:bg-purple-500 disabled:opacity-50 text-white font-bold text-xs shadow-md transition-all cursor-pointer"
                     >
-                      Поместить в «Делегированные»
+                      {isEn ? 'Move to «Delegated»' : 'Поместить в «Делегированные»'}
                     </button>
                   </div>
                 )}
@@ -859,9 +875,9 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
                       className="p-6 rounded-3xl border-2 border-zinc-200 dark:border-zinc-800 hover:border-blue-500 bg-white dark:bg-zinc-850 hover:bg-blue-50/50 dark:hover:bg-blue-950/30 text-left transition-all group cursor-pointer"
                     >
                       <Calendar className="w-8 h-8 text-blue-500 mb-3 group-hover:scale-110 transition-transform" />
-                      <h4 className="font-bold text-zinc-800 dark:text-zinc-200 text-base mb-1">Календарь</h4>
+                      <h4 className="font-bold text-zinc-800 dark:text-zinc-200 text-base mb-1">{isEn ? 'Calendar' : 'Календарь'}</h4>
                       <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                        Дело привязано к конкретному дню или времени позже этой недели.
+                        {isEn ? 'Task is tied to a specific date or time.' : 'Дело привязано к конкретному дню или времени позже этой недели.'}
                       </p>
                     </button>
 
@@ -870,9 +886,9 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
                       className="p-6 rounded-3xl border-2 border-zinc-200 dark:border-zinc-800 hover:border-purple-500 bg-white dark:bg-zinc-850 hover:bg-purple-50/50 dark:hover:bg-purple-950/30 text-left transition-all group cursor-pointer"
                     >
                       <Clock className="w-8 h-8 text-purple-500 mb-3 group-hover:scale-110 transition-transform" />
-                      <h4 className="font-bold text-zinc-800 dark:text-zinc-200 text-base mb-1">Когда-нибудь потом</h4>
+                      <h4 className="font-bold text-zinc-800 dark:text-zinc-200 text-base mb-1">{isEn ? 'Someday / Maybe' : 'Когда-нибудь потом'}</h4>
                       <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                        Идея или задача без жесткого срока. Вернуться при следующем обзоре.
+                        {isEn ? 'Idea or task without a strict deadline. Review periodically.' : 'Идея или задача без жесткого срока. Вернуться при следующем обзоре.'}
                       </p>
                     </button>
                   </div>
@@ -884,19 +900,19 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
                     <div className="grid grid-cols-2 gap-4">
                       <div>
                         <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-400 mb-1">
-                          Дата выполнения <span className="text-rose-500">*</span>
+                          {isEn ? 'Due date' : 'Дата выполнения'} <span className="text-rose-500">*</span>
                         </label>
                         <CustomDatePicker
                           value={scheduledDate}
                           onChange={setScheduledDate}
                           minDate={todayStr}
-                          placeholder="Выберите дату выполнения"
+                          placeholder={isEn ? 'Select due date' : 'Выберите дату выполнения'}
                           required
                         />
                       </div>
                       <div>
                         <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-400 mb-1">
-                          Время (необязательно)
+                          {isEn ? 'Time (optional)' : 'Время (необязательно)'}
                         </label>
                         <CustomTimePicker
                           value={scheduledTime}
@@ -907,7 +923,7 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
                     <button
                       onClick={() => {
                         if (scheduledDate && scheduledDate < todayStr) {
-                          alert('Дата выполнения не может быть раньше сегодняшнего дня.');
+                          alert(isEn ? 'Due date cannot be earlier than today.' : 'Дата выполнения не может быть раньше сегодняшнего дня.');
                           return;
                         }
                         handleStepAnswer('SUBMIT_CALENDAR', {
@@ -918,7 +934,7 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
                       disabled={!scheduledDate}
                       className="w-full py-3 rounded-full bg-indigo-600 hover:bg-indigo-700 dark:bg-purple-600 dark:hover:bg-purple-500 disabled:opacity-50 text-white font-bold text-xs shadow-md transition-all cursor-pointer"
                     >
-                      Запланировать в Календарь
+                      {isEn ? 'Schedule in Calendar' : 'Запланировать в Календарь'}
                     </button>
                   </div>
                 )}
@@ -932,7 +948,7 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
                       className="w-full py-4 px-6 rounded-full border-2 border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-500 text-emerald-800 dark:text-emerald-300 hover:text-white font-bold text-base flex items-center justify-center space-x-2 transition-all shadow-sm cursor-pointer focus:ring-4 focus:ring-emerald-500/50 outline-none"
                     >
                       <Zap className="w-5 h-5" />
-                      <span>Да, выполнить сейчас</span>
+                      <span>{isEn ? 'Yes, do it now' : 'Да, выполнить сейчас'}</span>
                     </button>
 
                     <button
@@ -940,10 +956,12 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
                       onClick={() => handleStepAnswer('DEFER_TO_NEXT_ACTIONS')}
                       className="w-full py-4 px-6 rounded-full border-2 border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-200 font-semibold text-base flex items-center justify-center space-x-2 transition-all cursor-pointer focus:ring-4 focus:ring-zinc-400 outline-none"
                     >
-                      <span>Добавить в текущие действия</span>
+                      <span>{isEn ? 'Add to Next Actions' : 'Добавить в текущие действия'}</span>
                     </button>
                     <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-2">
-                      Выберите «Добавить в текущие действия», если дело занимает больше 2 минут, или занимает 2 минуты, но вы не можете сделать его прямо сейчас.
+                      {isEn 
+                        ? 'Select "Add to Next Actions" if this takes more than 2 minutes, or if you cannot do it right now.' 
+                        : 'Выберите «Добавить в текущие действия», если дело занимает больше 2 минут, или занимает 2 минуты, но вы не можете сделать его прямо сейчас.'}
                     </p>
                   </div>
                 )}
@@ -952,7 +970,9 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
                 {currentQuestion === 'DO_TWO_MINUTES' && (
                   <div className="space-y-4 w-full">
                     <div className="p-4 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 rounded-2xl text-emerald-800 dark:text-emerald-300 text-sm">
-                      Сделайте действие прямо сейчас, не откладывая. Как только завершите, нажмите «Выполнено».
+                      {isEn 
+                        ? 'Do this action right now without delaying. Once finished, click "Done".' 
+                        : 'Сделайте действие прямо сейчас, не откладывая. Как только завершите, нажмите «Выполнено».'}
                     </div>
 
                     <button
@@ -961,14 +981,14 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
                       className="w-full py-5 px-6 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-lg flex items-center justify-center space-x-2 shadow-md transition-all active:scale-[0.98] cursor-pointer focus:ring-4 focus:ring-emerald-500/50 outline-none"
                     >
                       <CheckCircle2 className="w-6 h-6" />
-                      <span>Выполнено</span>
+                      <span>{isEn ? 'Done' : 'Выполнено'}</span>
                     </button>
 
                     <button
                       onClick={() => handleStepAnswer('DEFER_TO_NEXT_ACTIONS')}
                       className="w-full py-3 px-4 rounded-full border border-zinc-300 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 font-semibold text-xs transition-colors cursor-pointer focus:ring-4 focus:ring-zinc-400 outline-none"
                     >
-                      Не удалось сделать сейчас — перенести в текущие действия
+                      {isEn ? 'Could not complete now — move to Next Actions' : 'Не удалось сделать сейчас — перенести в текущие действия'}
                     </button>
                   </div>
                 )}

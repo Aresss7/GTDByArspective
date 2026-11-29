@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback } from 'react';
 import { Plus, CheckSquare, Inbox as InboxIcon, Play, Edit2, Trash2, Search } from 'lucide-react';
 import { Navigation, NavigationTab } from './components/Navigation';
 import { UniversalAddModal } from './components/UniversalAddModal';
@@ -50,13 +50,25 @@ export const App: React.FC = () => {
   const [projects, setProjects] = useState<Project[]>([]);
   const [nextActionsSearch, setNextActionsSearch] = useState('');
   const [inboxSearch, setInboxSearch] = useState('');
-  const [availableUpdate, setAvailableUpdate] = useState<{
-    version: string;
+  
+  // Сквозное управление обновлением приложения (сохраняется при смене вкладок)
+  const [updateInfo, setUpdateInfo] = useState<{
+    checked: boolean;
+    hasUpdate: boolean;
+    currentVersion: string;
+    latestVersion?: string;
     releaseName?: string;
+    releaseUrl?: string;
     downloadUrl?: string;
     fileName?: string;
-    releaseUrl?: string;
+    error?: string;
   } | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [isDownloadingUpdate, setIsDownloadingUpdate] = useState(false);
+  const [updateDownloadPercent, setUpdateDownloadPercent] = useState(0);
+  const [downloadedFilePath, setDownloadedFilePath] = useState<string | null>(null);
+  const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<string | null>(null);
+  const [settingsTargetSection, setSettingsTargetSection] = useState<string | null>(null);
 
   // Тема оформления: 'system' (по умолчанию), 'light' или 'dark'
   const [themeMode, setThemeMode] = useState<'system' | 'light' | 'dark'>(() => {
@@ -70,7 +82,20 @@ export const App: React.FC = () => {
     return typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
   });
 
-  useEffect(() => {
+  const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
+
+  useIsomorphicLayoutEffect(() => {
+    const syncDomTheme = (dark: boolean) => {
+      if (typeof document === 'undefined') return;
+      if (dark) {
+        document.documentElement.classList.add('dark');
+        document.documentElement.style.colorScheme = 'dark';
+      } else {
+        document.documentElement.classList.remove('dark');
+        document.documentElement.style.colorScheme = 'light';
+      }
+    };
+
     const applyTheme = () => {
       let isDark = false;
       if (themeMode === 'system') {
@@ -79,11 +104,7 @@ export const App: React.FC = () => {
         isDark = themeMode === 'dark';
       }
       setIsDarkMode(isDark);
-      if (isDark) {
-        document.documentElement.classList.add('dark');
-      } else {
-        document.documentElement.classList.remove('dark');
-      }
+      syncDomTheme(isDark);
     };
 
     applyTheme();
@@ -93,11 +114,7 @@ export const App: React.FC = () => {
       const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
       const listener = (e: MediaQueryListEvent) => {
         setIsDarkMode(e.matches);
-        if (e.matches) {
-          document.documentElement.classList.add('dark');
-        } else {
-          document.documentElement.classList.remove('dark');
-        }
+        syncDomTheme(e.matches);
       };
       mediaQuery.addEventListener('change', listener);
       return () => mediaQuery.removeEventListener('change', listener);
@@ -255,30 +272,131 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Автоматическая проверка наличия обновлений при запуске приложения
+  // Слушатель прогресса загрузки обновлений на уровне App (не прерывается при переключении вкладок)
+  useEffect(() => {
+    if (window.gtdApi?.onDownloadProgress) {
+      const unsubscribe = window.gtdApi.onDownloadProgress((progress: any) => {
+        setUpdateDownloadPercent(progress?.percent || 0);
+      });
+      return unsubscribe;
+    }
+  }, []);
+
+  const handleCheckUpdate = useCallback(async (isManual = false) => {
+    if (!window.gtdApi?.checkUpdate) return;
+    setCheckingUpdate(true);
+    try {
+      const res = await window.gtdApi.checkUpdate();
+      setUpdateInfo({
+        checked: true,
+        hasUpdate: res.hasUpdate,
+        currentVersion: res.currentVersion,
+        latestVersion: res.latestVersion,
+        releaseName: res.releaseName,
+        releaseUrl: res.releaseUrl,
+        downloadUrl: res.downloadUrl,
+        fileName: res.fileName,
+      });
+
+      if (res.hasUpdate && res.latestVersion) {
+        const updateKey = `gtd-update-notified-${res.latestVersion}`;
+        if (isManual || !sessionStorage.getItem(updateKey)) {
+          sessionStorage.setItem(updateKey, 'true');
+          showToast(
+            language === 'en'
+              ? `New version available: ${res.releaseName || res.latestVersion}!`
+              : `Доступно обновление: ${res.releaseName || res.latestVersion}!`,
+            'info',
+            6000
+          );
+        }
+      } else if (isManual) {
+        showToast(
+          language === 'en' ? 'You have the latest version' : 'У вас установлена актуальная версия',
+          'success'
+        );
+      }
+    } catch (e: any) {
+      console.warn('Update check error:', e);
+      if (isManual) {
+        showToast(
+          language === 'en' ? 'Failed to check for updates' : 'Не удалось проверить обновления',
+          'error'
+        );
+      }
+    } finally {
+      setCheckingUpdate(false);
+    }
+  }, [language, showToast]);
+
+  const handleStartDownloadUpdate = useCallback(async () => {
+    if (!updateInfo?.downloadUrl || !window.gtdApi?.downloadUpdate) return;
+    if (isDownloadingUpdate) return;
+    setIsDownloadingUpdate(true);
+    setUpdateDownloadPercent(0);
+    try {
+      const res = await window.gtdApi.downloadUpdate(updateInfo.downloadUrl, updateInfo.fileName);
+      if (res.success && res.filePath) {
+        setDownloadedFilePath(res.filePath);
+        showToast(
+          language === 'en'
+            ? 'Update successfully downloaded! Click "Install & Restart"'
+            : 'Обновление успешно скачано! Нажмите «Установить и перезапустить»',
+          'success'
+        );
+      } else {
+        showToast(
+          language === 'en'
+            ? `Download error: ${res.error || 'unknown'}`
+            : `Ошибка скачивания: ${res.error || 'неизвестно'}`,
+          'error'
+        );
+      }
+    } catch (err: any) {
+      console.error('Download update error:', err);
+      showToast(
+        language === 'en'
+          ? `Download error: ${err.message}`
+          : `Ошибка скачивания: ${err.message}`,
+        'error'
+      );
+    } finally {
+      setIsDownloadingUpdate(false);
+    }
+  }, [updateInfo, isDownloadingUpdate, language, showToast]);
+
+  const handleInstallUpdate = useCallback(async () => {
+    if (!downloadedFilePath || !window.gtdApi?.installUpdate) return;
+    try {
+      showToast(
+        language === 'en'
+          ? 'Launching installer and restarting application...'
+          : 'Запуск обновления и перезапуск приложения...',
+        'info'
+      );
+      await window.gtdApi.installUpdate(downloadedFilePath);
+    } catch (err: any) {
+      console.error('Install update error:', err);
+      showToast(
+        language === 'en'
+          ? `Failed to launch installer: ${err.message}`
+          : `Ошибка запуска установщика: ${err.message}`,
+        'error'
+      );
+    }
+  }, [downloadedFilePath, language, showToast]);
+
+  const handleGoToSettingsUpdate = useCallback(() => {
+    setActiveTab('settings');
+    setSettingsTargetSection('updates');
+  }, []);
+
+  // Первоначальная тихая проверка обновлений при старте приложения
   useEffect(() => {
     let isMounted = true;
-    const timer = setTimeout(async () => {
-      if (!window.gtdApi?.checkUpdate) return;
-      try {
-        const update = await window.gtdApi.checkUpdate();
-        if (!isMounted) return;
-        if (update && update.hasUpdate) {
-          setAvailableUpdate({
-            version: update.latestVersion || '',
-            releaseName: update.releaseName,
-            downloadUrl: update.downloadUrl,
-            fileName: update.fileName,
-            releaseUrl: update.releaseUrl,
-          });
-          const updateKey = `gtd-update-notified-${update.latestVersion}`;
-          if (!sessionStorage.getItem(updateKey)) {
-            sessionStorage.setItem(updateKey, 'true');
-            showToast(`Доступно обновление: ${update.releaseName || update.latestVersion}!`, 'info', 6000);
-          }
-        }
-      } catch (e) {
-        console.warn('Auto-update check on startup error:', e);
+    const timer = setTimeout(() => {
+      if (isMounted) {
+        handleCheckUpdate(false);
       }
     }, 1500);
 
@@ -286,7 +404,7 @@ export const App: React.FC = () => {
       isMounted = false;
       clearTimeout(timer);
     };
-  }, []);
+  }, [handleCheckUpdate]);
 
   // Навигация по пунктам меню с помощью клавиш Ctrl+Tab и Ctrl+Shift+Tab
   useEffect(() => {
@@ -779,14 +897,16 @@ export const App: React.FC = () => {
         />
 
         {/* Информационный баннер об обнаруженном обновлении */}
-        {availableUpdate && (
+        {updateInfo && updateInfo.hasUpdate && updateInfo.latestVersion && dismissedUpdateVersion !== updateInfo.latestVersion && (
           <UpdateBanner
-            version={availableUpdate.version}
-            releaseName={availableUpdate.releaseName}
-            downloadUrl={availableUpdate.downloadUrl}
-            fileName={availableUpdate.fileName}
-            releaseUrl={availableUpdate.releaseUrl}
-            onDismiss={() => setAvailableUpdate(null)}
+            version={updateInfo.latestVersion}
+            releaseName={updateInfo.releaseName}
+            isDownloading={isDownloadingUpdate}
+            downloadPercent={updateDownloadPercent}
+            isDownloaded={Boolean(downloadedFilePath)}
+            onGoToSettings={handleGoToSettingsUpdate}
+            onInstallAndRestart={handleInstallUpdate}
+            onDismiss={() => setDismissedUpdateVersion(updateInfo.latestVersion || '')}
             language={language}
           />
         )}
@@ -889,7 +1009,7 @@ export const App: React.FC = () => {
           )}
 
           {activeTab === 'sync' && (
-            <SyncView onRefreshData={refreshData} />
+            <SyncView onRefreshData={refreshData} language={language} />
           )}
 
           {activeTab === 'settings' && (
@@ -907,6 +1027,16 @@ export const App: React.FC = () => {
               onChangeWindowCloseAction={handleWindowCloseActionChange}
               autoSaveNotesOnExit={autoSaveNotesOnExit}
               onChangeAutoSaveNotesOnExit={handleAutoSaveNotesOnExitChange}
+              updateInfo={updateInfo}
+              checkingUpdate={checkingUpdate}
+              isDownloadingUpdate={isDownloadingUpdate}
+              updateDownloadPercent={updateDownloadPercent}
+              downloadedFilePath={downloadedFilePath}
+              onCheckUpdate={handleCheckUpdate}
+              onStartDownloadUpdate={handleStartDownloadUpdate}
+              onInstallUpdate={handleInstallUpdate}
+              targetSection={settingsTargetSection}
+              onClearTargetSection={() => setSettingsTargetSection(null)}
             />
           )}
 
@@ -1088,7 +1218,7 @@ export const App: React.FC = () => {
                             <Checkbox
                               checked={task.status === 'completed'}
                               onChange={() => handleToggleTaskStatus(task)}
-                              title="Отметить выполненным"
+                              title={language === 'en' ? 'Mark as completed' : 'Отметить выполненным'}
                             />
                           </div>
                           <div className="flex-1 min-w-0">
@@ -1129,7 +1259,7 @@ export const App: React.FC = () => {
                               )}
                               {task.waiting_for && (
                                 <span className="px-2.5 py-0.5 rounded-full bg-zinc-100 dark:bg-[#282828] text-zinc-600 dark:text-zinc-300">
-                                  Ожидается: {task.waiting_for}
+                                  {language === 'en' ? 'Waiting for:' : 'Ожидается:'} {task.waiting_for}
                                 </span>
                               )}
                             </div>
@@ -1141,14 +1271,14 @@ export const App: React.FC = () => {
                           <button
                             onClick={() => setEditingTask(task)}
                             className="p-2 rounded-xl bg-zinc-100 dark:bg-[#2c2c2c] hover:bg-zinc-200 dark:hover:bg-[#353535] text-zinc-700 dark:text-zinc-300 transition-colors cursor-pointer"
-                            title="Редактировать задачу (или нажмите ПКМ)"
+                            title={language === 'en' ? 'Edit task (or right-click)' : 'Редактировать задачу (или нажмите ПКМ)'}
                           >
                             <Edit2 className="w-3.5 h-3.5" />
                           </button>
                           <button
                             onClick={() => setTaskToDelete(task)}
                             className="p-2 rounded-xl bg-zinc-100 dark:bg-[#2c2c2c] hover:bg-rose-100 dark:hover:bg-rose-950/40 text-zinc-400 hover:text-rose-600 dark:hover:text-rose-400 transition-colors cursor-pointer"
-                            title="Удалить задачу (или нажмите ПКМ)"
+                            title={language === 'en' ? 'Delete task (or right-click)' : 'Удалить задачу (или нажмите ПКМ)'}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -1166,7 +1296,7 @@ export const App: React.FC = () => {
         <button
           onClick={openRapidAddModal}
           className="fixed bottom-6 right-8 w-14 h-14 rounded-full bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:hover:bg-zinc-100 text-white dark:text-zinc-900 shadow-2xl flex items-center justify-center transition-colors cursor-pointer z-40 border border-zinc-700/20 dark:border-zinc-300/20"
-          title="Добавить задачу / мысль (Ctrl+N)"
+          title={language === 'en' ? 'Add task / note (Ctrl+N)' : 'Добавить задачу / мысль (Ctrl+N)'}
         >
           <Plus className="w-7 h-7 stroke-[2.5]" />
         </button>
@@ -1228,6 +1358,7 @@ export const App: React.FC = () => {
         isPermanent={false}
         onClose={() => setTaskToDelete(null)}
         onConfirm={handleConfirmSoftDelete}
+        language={language}
       />
 
       {/* Окно быстрого делегирования задачи с автозаполненной датой и полем «Кому» */}
@@ -1261,6 +1392,7 @@ export const App: React.FC = () => {
         initialQuestion={wizardInitialTask?.project_id ? 'FOR_ME' : 'WHAT_IS_IT'}
         onTaskUpdated={refreshData}
         onCreateProjectRequested={handleCreateProjectFromWizard}
+        language={language}
       />
     </div>
   );

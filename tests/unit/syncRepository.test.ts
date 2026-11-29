@@ -94,7 +94,7 @@ describe('SyncRepository', () => {
       expect(tombstone?.entity_type).toBe('task');
     });
 
-    it('should apply client changes and resolve text conflict non-destructively', () => {
+    it('should apply client changes cleanly with latest notes without duplicating', () => {
       const device = syncRepo.registerDevice('Test Phone', 'token-123');
 
       // 1. Создаём задачу на сервере
@@ -104,7 +104,7 @@ describe('SyncRepository', () => {
         destination: 'next_actions',
       });
 
-      // 2. Эмулируем одновременное изменение на клиенте (с более свежим updated_at)
+      // 2. Эмулируем изменение на клиенте (с более свежим updated_at)
       const clientUpdatedAt = new Date(Date.now() + 5000).toISOString();
       const result = syncRepo.applyClientChanges(
         {
@@ -120,12 +120,11 @@ describe('SyncRepository', () => {
       );
 
       expect(result.appliedTasks).toBe(1);
-      expect(result.conflictsResolved).toBe(1);
 
       const updated = taskRepo.getById(task.id)!;
-      // Обе заметки сохранены без потерь
-      expect(updated.notes).toContain('Безлактозное 1.5% и хлеб');
-      expect(updated.notes).toContain('Фермерское 3.2%');
+      // При более свежем изменении с клиента заметка обновляется начисто без дублирования
+      expect(updated.notes).toBe('Безлактозное 1.5% и хлеб');
+      expect(updated.notes).not.toContain('Версия с компьютера');
     });
 
     it('should NOT resurrect deleted project if tombstone exists', () => {
@@ -245,6 +244,74 @@ describe('SyncRepository', () => {
       );
 
       expect(taskRepo.getById(task.id)?.reminder_offset).toBeNull();
+    });
+
+    it('should correctly sync notes two-way without duplication and strip legacy conflict markers', () => {
+      const device = syncRepo.registerDevice('Test Phone', 'token-notes-test');
+
+      const t0 = new Date(Date.now() - 60000).toISOString();
+      const tPhone = new Date(Date.now() - 30000).toISOString();
+
+      // 1. Создаем заметку на ПК с подстраницей в момент t0
+      const parentNote = taskRepo.create({
+        title: 'Родительская заметка',
+        notes: 'Исходный текст на ПК\n\n[Дочерняя](page://sub_1)',
+        destination: 'notes',
+      });
+      // Принудительно задаем более раннюю дату создания на ПК (t0)
+      db.prepare('UPDATE tasks SET updated_at = ? WHERE id = ?').run(t0, parentNote.id);
+
+      const childPage = taskRepo.create({
+        id: 'sub_1',
+        title: 'Дочерняя',
+        notes: 'Содержимое подстраницы',
+        destination: 'notes',
+        parent_id: parentNote.id,
+      });
+      db.prepare('UPDATE tasks SET updated_at = ? WHERE id = ?').run(t0, childPage.id);
+
+      // 2. Сервер отправляет заметки клиенту (даже если client передал timestamp в другом часовом поясе +03:00)
+      const clientLastSync = new Date(Date.now() - 120000).toISOString().replace('Z', '+03:00');
+      const deltaForPhone = syncRepo.getChangesSince(clientLastSync);
+      expect(deltaForPhone.tasks.some((t) => t.id === parentNote.id)).toBe(true);
+      expect(deltaForPhone.tasks.some((t) => t.id === childPage.id)).toBe(true);
+
+      // 3. Клиент редактирует заметку на телефоне в момент tPhone (позже t0) и присылает изменения (со старым конфликтным хвостом)
+      const corruptedPhoneNote = 'Обновленный текст с телефона\n\n[Версия с компьютера (2026-11-20T20:47:09.758Z)]:\nИсходный текст на ПК';
+
+      const syncResult = syncRepo.applyClientChanges(
+        {
+          tasks: [
+            {
+              id: parentNote.id,
+              title: 'Родительская заметка (обновлена на телефоне)',
+              notes: corruptedPhoneNote,
+              destination: 'notes',
+              updated_at: tPhone,
+            } as any,
+          ],
+        },
+        device.id
+      );
+
+      expect(syncResult.appliedTasks).toBe(1);
+
+      // 4. Проверяем, что в БД на ПК сохранился ЧИСТЫЙ текст без дублирования и без заголовка версии
+      const updatedOnPc = taskRepo.getById(parentNote.id)!;
+      expect(updatedOnPc.title).toBe('Родительская заметка (обновлена на телефоне)');
+      expect(updatedOnPc.notes).toBe('Обновленный текст с телефона');
+      expect(updatedOnPc.notes).not.toContain('Версия с компьютера');
+
+      // 5. ПК делает новую правку поверх телефона (сейчас, т.е. позже tPhone)
+      taskRepo.update(parentNote.id, {
+        notes: 'Финальный текст с ПК после синхронизации',
+      });
+
+      // 6. При следующей синхронизации телефон получает обновленную версию с ПК
+      const deltaAfterPcEdit = syncRepo.getChangesSince(tPhone);
+      const parentInDelta = deltaAfterPcEdit.tasks.find((t) => t.id === parentNote.id);
+      expect(parentInDelta).toBeDefined();
+      expect(parentInDelta?.notes).toBe('Финальный текст с ПК после синхронизации');
     });
   });
 });

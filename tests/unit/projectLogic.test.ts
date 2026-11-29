@@ -123,4 +123,18 @@ describe('Project & First Step GTD Workflow', () => {
     expect(allTasks[0].id).toBe(task.id);
     expect(allTasks[0].project_id).toBe(project.id);
   });
+
+  it('should auto-save and update project approximate plan', () => {
+    const { project } = projectRepo.createWithFirstStep({
+      title: 'Изучение английского языка',
+      firstStepTitle: 'Пройти тест на уровень',
+      approximatePlan: 'Начальный план',
+    });
+
+    const updated = projectRepo.update(project.id, {
+      approximate_plan: '1. Скачать Anki\n2. Учить по 20 слов в день\n3. Смотреть сериалы с субтитрами',
+    });
+
+    expect(updated?.approximate_plan).toBe('1. Скачать Anki\n2. Учить по 20 слов в день\n3. Смотреть сериалы с субтитрами');
+  });
 });

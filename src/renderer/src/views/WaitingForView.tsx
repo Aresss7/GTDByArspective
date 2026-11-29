@@ -202,10 +202,11 @@ export const WaitingForView: React.FC<WaitingForViewProps> = ({
       <ConfirmDeleteModal
         isOpen={Boolean(taskToDelete)}
         title={taskToDelete?.title || ''}
-        description="Задача будет перемещена в раздел «Мусор»."
-        confirmText="Удалить в корзину"
+        description={isEn ? 'Task will be moved to Trash.' : 'Задача будет перемещена в раздел «Мусор».'}
+        confirmText={isEn ? 'Move to Trash' : 'Удалить в корзину'}
         onClose={() => setTaskToDelete(null)}
         onConfirm={handleConfirmDelete}
+        language={language}
       />
     </div>
   );

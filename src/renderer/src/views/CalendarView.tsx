@@ -34,10 +34,11 @@ const DayContextMenu: React.FC<DayContextMenuProps> = ({
   onClose,
   onAddTask,
   onOpenDayView,
-  language = 'ru',
+  language,
 }) => {
   const menuRef = useRef<HTMLDivElement>(null);
-  const isEn = language === 'en';
+  const currentLang = language || (typeof localStorage !== 'undefined' ? (localStorage.getItem('gtd-language') as Language) : 'ru') || 'ru';
+  const isEn = currentLang === 'en';
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -127,7 +128,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   onTaskUpdated,
   onOpenAddTask,
   onTaskContextMenu,
-  language = 'ru',
+  language,
 }) => {
   const [mode, setMode] = useState<CalendarMode>('month');
   const [searchQuery, setSearchQuery] = useState('');
@@ -136,8 +137,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   const [newDateInput, setNewDateInput] = useState('');
   const [newTimeInput, setNewTimeInput] = useState('');
 
-  const t = translations[language] || translations.ru;
-  const isEn = language === 'en';
+  const currentLang = language || (typeof localStorage !== 'undefined' ? (localStorage.getItem('gtd-language') as Language) : 'ru') || 'ru';
+  const t = translations[currentLang] || translations.ru;
+  const isEn = currentLang === 'en';
 
   // Форматирование даты в YYYY-MM-DD (локальное время)
   const formatDateKey = (date: Date): string => {
@@ -214,7 +216,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   const handleSaveReschedule = async () => {
     if (!rescheduleTask || !newDateInput || !window.gtdApi) return;
     if (newDateInput < todayStr) {
-      alert('Нельзя переносить задачу на прошедшую дату.');
+      alert(isEn ? 'Cannot reschedule task to a past date.' : 'Нельзя переносить задачу на прошедшую дату.');
       return;
     }
     try {
@@ -353,7 +355,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   ))}
                   {dayTasks.length > 2 && (
                     <span className="text-[9px] text-zinc-400 dark:text-zinc-500 font-medium pl-1">
-                      + ещё {dayTasks.length - 2}
+                      {isEn ? `+ ${dayTasks.length - 2} more` : `+ ещё ${dayTasks.length - 2}`}
                     </span>
                   )}
                 </div>
@@ -379,7 +381,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       weekDays.push(d);
     }
 
-    const dayNames = ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота', 'Воскресенье'];
+    const dayNames = isEn
+      ? ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+      : ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота', 'Воскресенье'];
 
     return (
       <div className="grid grid-cols-1 md:grid-cols-7 gap-3">
@@ -413,7 +417,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 </div>
                 {isToday && (
                   <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-purple-900/60 text-indigo-800 dark:text-purple-200">
-                    Сегодня
+                    {isEn ? 'Today' : 'Сегодня'}
                   </span>
                 )}
               </div>
@@ -438,7 +442,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                       <Checkbox
                         checked={t.status === 'completed'}
                         onChange={() => handleToggleTaskStatus(t)}
-                        title="Отметить выполненным"
+                        title={isEn ? 'Mark as completed' : 'Отметить выполненным'}
                       />
                     </div>
                     <div className="flex-1 overflow-hidden">
@@ -945,7 +949,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               </div>
 
               {tasksForSelectedDay.length === 0 ? (
-                <p className="text-xs text-zinc-400 dark:text-zinc-500 py-3">На эту дату задач не запланировано.</p>
+                <p className="text-xs text-zinc-400 dark:text-zinc-500 py-3">
+                  {isEn ? 'No tasks scheduled for this date.' : 'На эту дату задач не запланировано.'}
+                </p>
               ) : (
                 <div className="space-y-2">
                   {tasksForSelectedDay.map((task) => (
@@ -962,7 +968,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                         <Checkbox
                           checked={task.status === 'completed'}
                           onChange={() => handleToggleTaskStatus(task)}
-                          title="Выполнить задачу"
+                          title={isEn ? 'Complete task' : 'Выполнить задачу'}
                         />
                         <div className="flex items-center space-x-2">
                           {task.scheduled_time && (
@@ -985,7 +991,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                   : 'bg-zinc-200 dark:bg-zinc-700 text-zinc-600 dark:text-zinc-300'
                               }`}
                             >
-                              Дедлайн: {task.due_date} {isOverdue(task) && '⚠️ Просрочено!'}
+                              {isEn ? 'Deadline:' : 'Дедлайн:'} {task.due_date} {isOverdue(task) && (isEn ? '⚠️ Overdue!' : '⚠️ Просрочено!')}
                             </span>
                           )}
                         </div>
@@ -999,7 +1005,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                         }}
                         className="text-indigo-600 dark:text-purple-400 hover:text-indigo-800 dark:hover:text-purple-300 font-bold cursor-pointer"
                       >
-                        Перенести
+                        {isEn ? 'Reschedule' : 'Перенести'}
                       </button>
                     </div>
                   ))}
@@ -1025,16 +1031,20 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             }}
             className="bg-white dark:bg-zinc-900 rounded-3xl p-6 shadow-2xl max-w-sm w-full border border-zinc-200 dark:border-zinc-800 space-y-4"
           >
-            <h3 className="text-base font-bold text-zinc-900 dark:text-zinc-100">Перенести задачу</h3>
+            <h3 className="text-base font-bold text-zinc-900 dark:text-zinc-100">
+              {isEn ? 'Reschedule task' : 'Перенести задачу'}
+            </h3>
             <p className="text-xs text-zinc-500 dark:text-zinc-400 font-medium">{rescheduleTask.title}</p>
             <div className="space-y-3">
               <div>
-                <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-1">Новая дата</label>
+                <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
+                  {isEn ? 'New date' : 'Новая дата'}
+                </label>
                 <CustomDatePicker
                   value={newDateInput}
                   onChange={setNewDateInput}
                   minDate={todayStr}
-                  placeholder="Выберите новую дату"
+                  placeholder={isEn ? 'Select a new date' : 'Выберите новую дату'}
                   required
                 />
               </div>
@@ -1053,13 +1063,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 onClick={() => setRescheduleTask(null)}
                 className="px-4 py-2 rounded-full text-xs font-semibold text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
               >
-                Отмена
+                {isEn ? 'Cancel' : 'Отмена'}
               </button>
               <button
                 onClick={handleSaveReschedule}
                 className="px-5 py-2 rounded-full bg-indigo-600 hover:bg-indigo-700 dark:bg-purple-600 dark:hover:bg-purple-500 text-white text-xs font-bold shadow-md cursor-pointer"
               >
-                Сохранить
+                {isEn ? 'Save' : 'Сохранить'}
               </button>
             </div>
           </div>

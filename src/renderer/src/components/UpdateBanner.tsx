@@ -1,13 +1,15 @@
-import React, { useState, useEffect } from 'react';
-import { Sparkles, Download, X, CheckCircle2, RefreshCw, Loader2, AlertCircle } from 'lucide-react';
+import React from 'react';
+import { Sparkles, Download, X, CheckCircle2, RefreshCw, Loader2, Settings } from 'lucide-react';
 import { Language } from '../i18n/translations';
 
 interface UpdateBannerProps {
   version: string;
   releaseName?: string;
-  downloadUrl?: string;
-  fileName?: string;
-  releaseUrl?: string;
+  isDownloading?: boolean;
+  downloadPercent?: number;
+  isDownloaded?: boolean;
+  onGoToSettings: () => void;
+  onInstallAndRestart?: () => void;
   onDismiss: () => void;
   language?: Language;
 }
@@ -15,111 +17,58 @@ interface UpdateBannerProps {
 export const UpdateBanner: React.FC<UpdateBannerProps> = ({
   version,
   releaseName,
-  downloadUrl,
-  fileName,
-  releaseUrl,
+  isDownloading = false,
+  downloadPercent = 0,
+  isDownloaded = false,
+  onGoToSettings,
+  onInstallAndRestart,
   onDismiss,
   language = 'ru',
 }) => {
   const isEn = language === 'en';
-  const [status, setStatus] = useState<'idle' | 'downloading' | 'downloaded' | 'error'>('idle');
-  const [downloadPercent, setDownloadPercent] = useState(0);
-  const [downloadedFilePath, setDownloadedFilePath] = useState<string | null>(null);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (window.gtdApi?.onDownloadProgress) {
-      const unsubscribe = window.gtdApi.onDownloadProgress((progress: any) => {
-        setDownloadPercent(progress?.percent || 0);
-      });
-      return unsubscribe;
-    }
-  }, []);
-
-  const handleStartDownload = async () => {
-    if (!downloadUrl) {
-      if (releaseUrl && window.gtdApi?.openExternalUrl) {
-        window.gtdApi.openExternalUrl(releaseUrl);
-      }
-      return;
-    }
-
-    if (!window.gtdApi?.downloadUpdate) return;
-
-    setStatus('downloading');
-    setDownloadPercent(0);
-    setErrorMessage(null);
-
-    try {
-      const res = await window.gtdApi.downloadUpdate(downloadUrl, fileName);
-      if (res?.success && res.filePath) {
-        setDownloadedFilePath(res.filePath);
-        setStatus('downloaded');
-      } else {
-        setStatus('error');
-        setErrorMessage(res?.error || (isEn ? 'Failed to download update' : 'Не удалось скачать обновление'));
-      }
-    } catch (e: any) {
-      setStatus('error');
-      setErrorMessage(e?.message || (isEn ? 'Download error' : 'Ошибка скачивания'));
-    }
-  };
-
-  const handleInstallAndRestart = async () => {
-    if (!downloadedFilePath || !window.gtdApi?.installUpdate) return;
-    try {
-      await window.gtdApi.installUpdate(downloadedFilePath);
-    } catch (e: any) {
-      setStatus('error');
-      setErrorMessage(e?.message || (isEn ? 'Failed to launch installer' : 'Ошибка запуска установщика'));
-    }
-  };
 
   return (
     <div
       className={`relative px-4 py-2 flex items-center justify-between text-xs select-none shadow-md shrink-0 animate-fadeIn z-40 text-white transition-colors duration-300 ${
-        status === 'downloaded'
+        isDownloaded
           ? 'bg-emerald-600 dark:bg-emerald-700'
-          : status === 'error'
-          ? 'bg-rose-600 dark:bg-rose-700'
+          : isDownloading
+          ? 'bg-sky-700 dark:bg-sky-800'
           : 'bg-sky-600 dark:bg-sky-700'
       }`}
     >
-      {/* Тонкий анимированный индикатор прогресса внизу баннера */}
-      {status === 'downloading' && (
+      {/* Тонкий анимированный индикатор прогресса внизу баннера при загрузке */}
+      {isDownloading && (
         <div
-          className="absolute bottom-0 left-0 h-1 bg-white/50 transition-all duration-200"
+          className="absolute bottom-0 left-0 h-1 bg-white/70 transition-all duration-200"
           style={{ width: `${Math.max(5, downloadPercent)}%` }}
         />
       )}
 
-      {/* Информация о версии / статусе */}
-      <div className="flex items-center space-x-2 truncate mr-3">
-        {status === 'downloading' ? (
-          <>
-            <Loader2 className="w-4 h-4 text-sky-200 animate-spin shrink-0" />
-            <span className="font-semibold truncate">
-              {isEn ? `Downloading update (${version})... ${downloadPercent}%` : `Скачивание обновления (${version})... ${downloadPercent}%`}
-            </span>
-          </>
-        ) : status === 'downloaded' ? (
+      {/* Информация о версии / статусе с возможностью клика */}
+      <div
+        className="flex items-center space-x-2 truncate mr-3 cursor-pointer group"
+        onClick={onGoToSettings}
+        title={isEn ? 'Click to view update details in Settings' : 'Нажмите, чтобы открыть подробности обновления в Настройках'}
+      >
+        {isDownloaded ? (
           <>
             <CheckCircle2 className="w-4 h-4 text-emerald-200 shrink-0" />
-            <span className="font-semibold truncate">
+            <span className="font-semibold truncate group-hover:underline">
               {isEn ? `Update ${version} ready to install!` : `Обновление ${version} готово к установке!`}
             </span>
           </>
-        ) : status === 'error' ? (
+        ) : isDownloading ? (
           <>
-            <AlertCircle className="w-4 h-4 text-rose-200 shrink-0" />
-            <span className="font-semibold truncate">
-              {errorMessage || (isEn ? 'Update error' : 'Ошибка обновления')}
+            <Loader2 className="w-4 h-4 text-sky-200 animate-spin shrink-0" />
+            <span className="font-semibold truncate group-hover:underline">
+              {isEn ? `Downloading update (${version})... ${downloadPercent}%` : `Скачивание обновления (${version})... ${downloadPercent}%`}
             </span>
           </>
         ) : (
           <>
             <Sparkles className="w-4 h-4 text-sky-200 shrink-0" />
-            <span className="font-semibold truncate">
+            <span className="font-semibold truncate group-hover:underline">
               {isEn ? `New version ${version} available!` : `Доступна новая версия ${version}!`}
             </span>
             {releaseName && (
@@ -133,42 +82,47 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
 
       {/* Кнопки действий */}
       <div className="flex items-center space-x-2 shrink-0">
-        {status === 'idle' && (
+        {isDownloaded ? (
+          <>
+            {onInstallAndRestart && (
+              <button
+                type="button"
+                onClick={onInstallAndRestart}
+                className="px-3 py-1 bg-white text-emerald-800 rounded-lg font-bold hover:bg-emerald-50 active:scale-95 transition-all shadow-xs cursor-pointer flex items-center space-x-1.5 animate-pulse"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>{isEn ? 'Install & Restart' : 'Переустановить'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onGoToSettings}
+              className="px-2.5 py-1 bg-white/20 hover:bg-white/30 text-white rounded-lg font-medium transition-colors cursor-pointer flex items-center space-x-1"
+              title={isEn ? 'Open Settings' : 'Перейти в настройки'}
+            >
+              <Settings className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{isEn ? 'Settings' : 'В настройки'}</span>
+            </button>
+          </>
+        ) : isDownloading ? (
           <button
             type="button"
-            onClick={handleStartDownload}
+            onClick={onGoToSettings}
+            className="px-2.5 py-1 bg-white/20 hover:bg-white/30 text-white rounded-lg font-bold text-[11px] flex items-center space-x-1.5 cursor-pointer transition-colors"
+            title={isEn ? 'View download progress in Settings' : 'Смотреть загрузку в Настройках'}
+          >
+            <span>{downloadPercent}%</span>
+            <span className="opacity-75">•</span>
+            <span>{isEn ? 'Settings' : 'В настройки'}</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={onGoToSettings}
             className="px-3 py-1 bg-white text-sky-800 rounded-lg font-bold hover:bg-sky-50 active:scale-95 transition-all shadow-xs cursor-pointer flex items-center space-x-1.5"
           >
             <Download className="w-3.5 h-3.5" />
             <span>{isEn ? 'Update' : 'Обновить'}</span>
-          </button>
-        )}
-
-        {status === 'downloading' && (
-          <div className="px-2.5 py-1 bg-white/20 rounded-lg font-bold text-[11px] flex items-center space-x-1">
-            <span>{downloadPercent}%</span>
-          </div>
-        )}
-
-        {status === 'downloaded' && (
-          <button
-            type="button"
-            onClick={handleInstallAndRestart}
-            className="px-3 py-1 bg-white text-emerald-800 rounded-lg font-bold hover:bg-emerald-50 active:scale-95 transition-all shadow-xs cursor-pointer flex items-center space-x-1.5 animate-pulse"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span>{isEn ? 'Install & Restart' : 'Переустановить'}</span>
-          </button>
-        )}
-
-        {status === 'error' && (
-          <button
-            type="button"
-            onClick={handleStartDownload}
-            className="px-3 py-1 bg-white text-rose-800 rounded-lg font-bold hover:bg-rose-50 active:scale-95 transition-all shadow-xs cursor-pointer flex items-center space-x-1"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span>{isEn ? 'Retry' : 'Повторить'}</span>
           </button>
         )}
 

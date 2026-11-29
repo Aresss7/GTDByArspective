@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { formatDateDDMMYYYY } from '@shared/dateUtils';
+import { Language } from '../i18n/translations';
 
 interface CustomDatePickerProps {
   value: string; // 'YYYY-MM-DD'
@@ -10,24 +11,38 @@ interface CustomDatePickerProps {
   className?: string;
   required?: boolean;
   align?: 'left' | 'right' | 'auto';
+  language?: Language;
 }
 
-const MONTH_NAMES = [
+const MONTH_NAMES_RU = [
   'Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь',
   'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'
 ];
 
-const WEEK_DAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+const MONTH_NAMES_EN = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December'
+];
+
+const WEEK_DAYS_RU = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+const WEEK_DAYS_EN = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
 
 export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
   value,
   onChange,
   minDate,
-  placeholder = 'Выберите дату',
+  placeholder,
   className = '',
   required = false,
   align = 'auto',
+  language,
 }) => {
+  const currentLang = language || (typeof localStorage !== 'undefined' ? (localStorage.getItem('gtd-language') as Language) : 'ru') || 'ru';
+  const isEn = currentLang === 'en';
+  const resolvedPlaceholder = placeholder || (isEn ? 'Select date' : 'Выберите дату');
+  const monthNames = isEn ? MONTH_NAMES_EN : MONTH_NAMES_RU;
+  const weekDays = isEn ? WEEK_DAYS_EN : WEEK_DAYS_RU;
+
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const [dropdownAlignRight, setDropdownAlignRight] = useState(align === 'right');
@@ -214,7 +229,7 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
         <div className="flex items-center space-x-2 truncate">
           <CalendarIcon className="w-4 h-4 text-zinc-400 shrink-0" />
           <span className={displayValue ? 'font-medium' : 'text-zinc-400'}>
-            {displayValue || placeholder}
+            {displayValue || resolvedPlaceholder}
           </span>
         </div>
 
@@ -223,7 +238,7 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
             type="button"
             onClick={handleClear}
             className="p-1 rounded-full text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors"
-            title="Очистить дату"
+            title={isEn ? 'Clear date' : 'Очистить дату'}
           >
             <X className="w-3 h-3" />
           </button>
@@ -238,14 +253,14 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
           {/* Шапка календаря: Месяц/Год и стрелки */}
           <div className="flex items-center justify-between mb-3 px-1">
             <h4 className="text-xs font-bold text-zinc-900 dark:text-zinc-100">
-              {MONTH_NAMES[month]} {year}
+              {monthNames[month]} {year}
             </h4>
             <div className="flex items-center space-x-1">
               <button
                 type="button"
                 onClick={handlePrevMonth}
                 className="p-1 rounded-xl hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-400 transition-colors cursor-pointer"
-                title="Предыдущий месяц"
+                title={isEn ? 'Previous month' : 'Предыдущий месяц'}
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
@@ -253,7 +268,7 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
                 type="button"
                 onClick={handleNextMonth}
                 className="p-1 rounded-xl hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-400 transition-colors cursor-pointer"
-                title="Следующий месяц"
+                title={isEn ? 'Next month' : 'Следующий месяц'}
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
@@ -262,7 +277,7 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
 
           {/* Дни недели */}
           <div className="grid grid-cols-7 gap-1 text-center mb-1.5">
-            {WEEK_DAYS.map((wd) => (
+            {weekDays.map((wd) => (
               <span key={wd} className="text-[10px] font-bold text-zinc-400 dark:text-zinc-500 py-0.5">
                 {wd}
               </span>
@@ -308,14 +323,14 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
                 onClick={handleSetToday}
                 className="px-2.5 py-1 rounded-full bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 font-semibold transition-colors cursor-pointer"
               >
-                Сегодня
+                {isEn ? 'Today' : 'Сегодня'}
               </button>
               <button
                 type="button"
                 onClick={handleSetTomorrow}
                 className="px-2.5 py-1 rounded-full bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 font-semibold transition-colors cursor-pointer"
               >
-                Завтра
+                {isEn ? 'Tomorrow' : 'Завтра'}
               </button>
             </div>
 
@@ -325,7 +340,7 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
                 onClick={handleClear}
                 className="text-zinc-400 hover:text-rose-500 transition-colors font-medium cursor-pointer"
               >
-                Сбросить
+                {isEn ? 'Reset' : 'Сбросить'}
               </button>
             )}
           </div>

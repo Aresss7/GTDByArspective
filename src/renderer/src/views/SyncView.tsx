@@ -16,12 +16,15 @@ import {
 import { SyncStatus, SyncDevice } from '@shared/types';
 import { SyncPairingModal } from '../components/SyncPairingModal';
 import { ConfirmDeleteModal } from '../components/ConfirmDeleteModal';
+import { Language } from '../i18n/translations';
 
 interface SyncViewProps {
   onRefreshData?: () => Promise<void>;
+  language?: Language;
 }
 
-export const SyncView: React.FC<SyncViewProps> = ({ onRefreshData }) => {
+export const SyncView: React.FC<SyncViewProps> = ({ onRefreshData, language }) => {
+  const isEn = (language || (typeof localStorage !== 'undefined' ? localStorage.getItem('gtd-language') : 'ru')) === 'en';
   const [status, setStatus] = useState<SyncStatus | null>(null);
   const [devices, setDevices] = useState<SyncDevice[]>([]);
   const [isPairingModalOpen, setIsPairingModalOpen] = useState(false);
@@ -49,18 +52,17 @@ export const SyncView: React.FC<SyncViewProps> = ({ onRefreshData }) => {
     return () => clearInterval(interval);
   }, []);
 
-  // Включение / выключение сервера
+  // Переключение состояния сервера (запуск / остановка)
   const handleToggleServer = async () => {
-    if (!window.gtdApi || !status) return;
+    if (!window.gtdApi) return;
     setIsLoading(true);
     try {
-      if (status.isRunning) {
-        const newStatus = await window.gtdApi.stopSyncServer();
-        setStatus(newStatus);
+      if (status?.isRunning) {
+        await window.gtdApi.stopSyncServer();
       } else {
-        const newStatus = await window.gtdApi.startSyncServer();
-        setStatus(newStatus);
+        await window.gtdApi.startSyncServer();
       }
+      await loadSyncData();
     } catch (e) {
       console.error('Failed to toggle sync server:', e);
     } finally {
@@ -70,11 +72,12 @@ export const SyncView: React.FC<SyncViewProps> = ({ onRefreshData }) => {
 
   // Отзыв доступа устройства
   const handleConfirmRevoke = async () => {
-    if (!window.gtdApi || !deviceToRevoke) return;
+    if (!deviceToRevoke || !window.gtdApi) return;
     try {
       await window.gtdApi.revokeDevice(deviceToRevoke.id);
       setDeviceToRevoke(null);
       await loadSyncData();
+      onRefreshData?.();
     } catch (e) {
       console.error('Failed to revoke device:', e);
     }
@@ -84,9 +87,9 @@ export const SyncView: React.FC<SyncViewProps> = ({ onRefreshData }) => {
   const revokedDevices = devices.filter((d) => d.isRevoked);
 
   return (
-    <div className="space-y-6 w-full max-w-6xl mx-auto">
+    <div className="space-y-6 w-full max-w-5xl mx-auto pb-12 select-none">
       {/* Верхняя статусная карточка сервера */}
-      <div className="p-6 bg-white dark:bg-[#222222] rounded-3xl border border-zinc-200 dark:border-zinc-800 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-5 overflow-hidden">
+      <div className="p-6 bg-white dark:bg-[#222222] rounded-3xl border border-zinc-200 dark:border-zinc-800 shadow-sm flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
         <div className="flex items-start space-x-4 flex-1 min-w-0">
           <div className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 shadow-sm ${
             status?.isRunning 
@@ -98,26 +101,30 @@ export const SyncView: React.FC<SyncViewProps> = ({ onRefreshData }) => {
 
           <div className="space-y-1 min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2.5">
-              <h3 className="text-base font-bold text-zinc-900 dark:text-zinc-100">Локальный сервер синхронизации</h3>
+              <h3 className="text-base font-bold text-zinc-900 dark:text-zinc-100">
+                {isEn ? 'Local Sync Server' : 'Локальный сервер синхронизации'}
+              </h3>
               {status?.isRunning ? (
                 <span className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800 text-[11px] font-bold">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                  <span>Работает</span>
+                  <span>{isEn ? 'Running' : 'Работает'}</span>
                 </span>
               ) : (
                 <span className="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-500 text-[11px] font-bold">
-                  <span>Остановлен</span>
+                  <span>{isEn ? 'Stopped' : 'Остановлен'}</span>
                 </span>
               )}
             </div>
 
             <p className="text-xs text-zinc-500 dark:text-zinc-400 max-w-xl leading-relaxed">
-              Синхронизирует задачи и проекты напрямую с вашим телефоном через домашнюю Wi-Fi сеть. Без интернета и облаков.
+              {isEn
+                ? 'Syncs tasks and projects directly with your phone over your local Wi-Fi network. No cloud or internet required.'
+                : 'Синхронизирует задачи и проекты напрямую с вашим телефоном через домашнюю Wi-Fi сеть. Без интернета и облаков.'}
             </p>
 
             {status?.isRunning && (
               <p className="text-xs font-mono text-zinc-600 dark:text-zinc-300 pt-1">
-                Адрес в сети: <span className="font-bold underline decoration-dotted">http://{status.serverIp}:{status.serverPort}</span>
+                {isEn ? 'Network address:' : 'Адрес в сети:'} <span className="font-bold underline decoration-dotted">http://{status.serverIp}:{status.serverPort}</span>
               </p>
             )}
           </div>
@@ -135,7 +142,7 @@ export const SyncView: React.FC<SyncViewProps> = ({ onRefreshData }) => {
             }`}
           >
             <Power className="w-3.5 h-3.5" />
-            <span>{status?.isRunning ? 'Остановить сервер' : 'Запустить сервер'}</span>
+            <span>{status?.isRunning ? (isEn ? 'Stop Server' : 'Остановить сервер') : (isEn ? 'Start Server' : 'Запустить сервер')}</span>
           </button>
 
           <button
@@ -143,7 +150,7 @@ export const SyncView: React.FC<SyncViewProps> = ({ onRefreshData }) => {
             className="flex items-center space-x-2 px-5 py-2.5 bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:hover:bg-zinc-100 text-white dark:text-zinc-900 rounded-full text-xs font-bold shadow-sm transition-all active:scale-95 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            <span>Подключить устройство</span>
+            <span>{isEn ? 'Connect Device' : 'Подключить устройство'}</span>
           </button>
         </div>
       </div>
@@ -152,10 +159,10 @@ export const SyncView: React.FC<SyncViewProps> = ({ onRefreshData }) => {
       <div className="space-y-4">
         <div className="flex items-center justify-between">
           <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-            Подключённые устройства ({activeDevices.length})
+            {isEn ? `Connected Devices (${activeDevices.length})` : `Подключённые устройства (${activeDevices.length})`}
           </h4>
           <span className="text-[11px] text-zinc-400">
-            Устройства автоматически обновляют задачи при входе в домашний Wi-Fi
+            {isEn ? 'Devices automatically sync tasks when connected to home Wi-Fi' : 'Устройства автоматически обновляют задачи при входе в домашний Wi-Fi'}
           </span>
         </div>
 
@@ -165,16 +172,18 @@ export const SyncView: React.FC<SyncViewProps> = ({ onRefreshData }) => {
               <Smartphone className="w-7 h-7" />
             </div>
             <h3 className="text-sm font-bold text-zinc-800 dark:text-zinc-200 mb-1">
-              Нет подключённых мобильных устройств
+              {isEn ? 'No mobile devices connected' : 'Нет подключённых мобильных устройств'}
             </h3>
             <p className="text-xs text-zinc-500 dark:text-zinc-400 max-w-sm mb-4">
-              Нажмите кнопку «Подключить устройство», чтобы вывести QR-код и связать Android-телефон с компьютером.
+              {isEn
+                ? 'Click "Connect Device" to display a QR code and pair your Android phone with this computer.'
+                : 'Нажмите кнопку «Подключить устройство», чтобы вывести QR-код и связать Android-телефон с компьютером.'}
             </p>
             <button
               onClick={() => setIsPairingModalOpen(true)}
               className="px-5 py-2 rounded-full bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:hover:bg-zinc-200 text-white dark:text-zinc-900 text-xs font-bold transition-all shadow-xs active:scale-95 cursor-pointer"
             >
-              Подключить телефон сейчас
+              {isEn ? 'Connect phone now' : 'Подключить телефон сейчас'}
             </button>
           </div>
         ) : (
@@ -194,15 +203,15 @@ export const SyncView: React.FC<SyncViewProps> = ({ onRefreshData }) => {
                         {device.deviceName}
                       </h4>
                       <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                        Доверенное
+                        {isEn ? 'Trusted' : 'Доверенное'}
                       </span>
                     </div>
 
                     <p className="text-[11px] text-zinc-400 dark:text-zinc-500 mt-0.5">
-                      Привязано: {new Date(device.pairedAt).toLocaleDateString('ru-RU')}
+                      {isEn ? 'Paired:' : 'Привязано:'} {new Date(device.pairedAt).toLocaleDateString(isEn ? 'en-US' : 'ru-RU')}
                     </p>
                     <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                      Синхронизация: {device.lastSyncedAt ? new Date(device.lastSyncedAt).toLocaleString('ru-RU') : 'Ожидает первого обмена'}
+                      {isEn ? 'Sync:' : 'Синхронизация:'} {device.lastSyncedAt ? new Date(device.lastSyncedAt).toLocaleString(isEn ? 'en-US' : 'ru-RU') : (isEn ? 'Awaiting first sync' : 'Ожидает первого обмена')}
                     </p>
                   </div>
                 </div>
@@ -210,9 +219,9 @@ export const SyncView: React.FC<SyncViewProps> = ({ onRefreshData }) => {
                 <button
                   onClick={() => setDeviceToRevoke(device)}
                   className="px-3.5 py-1.5 rounded-full border border-rose-200 dark:border-rose-900 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-xs font-semibold transition-colors cursor-pointer shrink-0"
-                  title="Запретить устройству доступ"
+                  title={isEn ? 'Revoke device access' : 'Запретить устройству доступ'}
                 >
-                  Отозвать
+                  {isEn ? 'Revoke' : 'Отозвать'}
                 </button>
               </div>
             ))}
@@ -224,7 +233,7 @@ export const SyncView: React.FC<SyncViewProps> = ({ onRefreshData }) => {
       {revokedDevices.length > 0 && (
         <div className="space-y-2 pt-4 border-t border-zinc-200 dark:border-zinc-800">
           <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-400">
-            Ранее отозванный доступ ({revokedDevices.length})
+            {isEn ? `Revoked Access (${revokedDevices.length})` : `Ранее отозванный доступ (${revokedDevices.length})`}
           </h4>
           <div className="space-y-2">
             {revokedDevices.map((dev) => (
@@ -235,9 +244,9 @@ export const SyncView: React.FC<SyncViewProps> = ({ onRefreshData }) => {
                 <div className="flex items-center space-x-2">
                   <ShieldAlert className="w-4 h-4 text-zinc-400" />
                   <span className="line-through">{dev.deviceName}</span>
-                  <span className="text-[10px] text-zinc-500">(доступ заблокирован)</span>
+                  <span className="text-[10px] text-zinc-500">{isEn ? '(access blocked)' : '(доступ заблокирован)'}</span>
                 </div>
-                <span>{new Date(dev.pairedAt).toLocaleDateString('ru-RU')}</span>
+                <span>{new Date(dev.pairedAt).toLocaleDateString(isEn ? 'en-US' : 'ru-RU')}</span>
               </div>
             ))}
           </div>
@@ -253,16 +262,18 @@ export const SyncView: React.FC<SyncViewProps> = ({ onRefreshData }) => {
           await loadSyncData();
           onRefreshData?.();
         }}
+        language={language}
       />
 
       {/* Подтверждение отзыва доступа */}
       <ConfirmDeleteModal
         isOpen={Boolean(deviceToRevoke)}
-        title={`Отозвать доступ для «${deviceToRevoke?.deviceName}»?`}
-        description="Устройство будет немедленно лишено возможности отправлять и скачивать задачи на этот компьютер."
-        confirmText="Отозвать доступ"
+        title={isEn ? `Revoke access for "${deviceToRevoke?.deviceName}"?` : `Отозвать доступ для «${deviceToRevoke?.deviceName}»?`}
+        description={isEn ? 'The device will immediately lose the ability to sync tasks with this computer.' : 'Устройство будет немедленно лишено возможности отправлять и скачивать задачи на этот компьютер.'}
+        confirmText={isEn ? 'Revoke access' : 'Отозвать доступ'}
         onClose={() => setDeviceToRevoke(null)}
         onConfirm={handleConfirmRevoke}
+        language={language}
       />
     </div>
   );

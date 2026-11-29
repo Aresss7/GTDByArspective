@@ -262,6 +262,7 @@ export const ProjectSelect: React.FC<ProjectSelectProps> = ({
         onClose={() => setIsCreateModalOpen(false)}
         existingTaskId={taskId}
         defaultFirstStepTitle={taskTitle}
+        language={language}
         onProjectCreated={async ({ project }) => {
           setExtraProjects((prev) => [project, ...prev.filter((p) => p.id !== project.id)]);
           onChange(project.id);

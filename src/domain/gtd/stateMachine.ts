@@ -219,32 +219,33 @@ export class GTDStateMachine {
   /**
    * Возвращает заголовок вопроса для отображения пользователю
    */
-  static getQuestionTitle(question: GTDQuestionId): string {
+  static getQuestionTitle(question: GTDQuestionId, language: 'ru' | 'en' = 'ru'): string {
+    const isEn = language === 'en';
     switch (question) {
       case 'WHAT_IS_IT':
-        return 'Что это?';
+        return isEn ? 'What is it?' : 'Что это?';
       case 'ACTIONABLE':
-        return 'С этим надо что-то делать?';
+        return isEn ? 'Is it actionable?' : 'С этим надо что-то делать?';
       case 'CHOOSE_NOT_ACTIONABLE':
-        return 'Что сделать с этой информацией?';
+        return isEn ? 'What to do with this item?' : 'Что сделать с этой информацией?';
       case 'FOR_ME':
-        return 'Мне?';
+        return isEn ? 'For me?' : 'Мне?';
       case 'DELEGATE_FORM':
-        return 'Делегированные';
+        return isEn ? 'Delegate' : 'Делегированные';
       case 'IS_NOW':
-        return 'Сейчас? (в пределах ближайшей недели)';
+        return isEn ? 'Now? (within the next week)' : 'Сейчас? (в пределах ближайшей недели)';
       case 'CHOOSE_LATER':
-        return 'Когда предстоит выполнить дело?';
+        return isEn ? 'When will this be done?' : 'Когда предстоит выполнить дело?';
       case 'CALENDAR_FORM':
-        return 'Назначение даты в Календарь';
+        return isEn ? 'Schedule in Calendar' : 'Назначение даты в Календарь';
       case 'IS_SINGLE_STEP':
-        return 'Одношаговая?';
+        return isEn ? 'Single step?' : 'Одношаговая?';
       case 'CREATE_PROJECT_FORM':
-        return 'Создание проекта';
+        return isEn ? 'Create Project' : 'Создание проекта';
       case 'IS_TWO_MINUTES':
-        return 'Можно сделать за 2 минуты?';
+        return isEn ? 'Can it be done in 2 minutes?' : 'Можно сделать за 2 минуты?';
       case 'DO_TWO_MINUTES':
-        return 'Выполните действие прямо сейчас';
+        return isEn ? 'Do it right now' : 'Выполните действие прямо сейчас';
       default:
         return '';
     }

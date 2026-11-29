@@ -357,18 +357,22 @@ export class SyncServer {
 
   private readJsonBody(req: http.IncomingMessage): Promise<any> {
     return new Promise((resolve, reject) => {
-      let data = '';
-      req.on('data', (chunk) => {
-        data += chunk;
-        if (data.length > 50 * 1024 * 1024) {
+      const chunks: Buffer[] = [];
+      let totalLength = 0;
+      req.on('data', (chunk: Buffer) => {
+        chunks.push(chunk);
+        totalLength += chunk.length;
+        if (totalLength > 50 * 1024 * 1024) {
           // Лимит 50 МБ для предотвращения переполнения памяти
           req.destroy();
           reject(new Error('Payload Too Large'));
         }
       });
       req.on('end', () => {
-        if (!data) return resolve({});
+        if (chunks.length === 0) return resolve({});
         try {
+          const rawBuffer = Buffer.concat(chunks);
+          const data = rawBuffer.toString('utf-8');
           resolve(JSON.parse(data));
         } catch (e) {
           reject(new Error('Invalid JSON'));
@@ -382,8 +386,8 @@ export class SyncServer {
     const payload = JSON.stringify(data);
     res.writeHead(statusCode, {
       'Content-Type': 'application/json; charset=utf-8',
-      'Content-Length': Buffer.byteLength(payload),
+      'Content-Length': Buffer.byteLength(payload, 'utf-8'),
     });
-    res.end(payload);
+    res.end(payload, 'utf-8');
   }
 }

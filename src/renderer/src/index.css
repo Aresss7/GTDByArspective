@@ -5,6 +5,7 @@
 @layer base {
   :root {
     color-scheme: light;
+    background-color: #ffffff;
   }
   .dark {
     color-scheme: dark;
@@ -267,4 +268,31 @@ span[style*="color"] mark {
   background-color: #ea580c !important;
   color: #ffffff !important;
   box-shadow: 0 0 0 2px #fb923c !important;
+}
+
+/* Ручка блочного перетаскивания (Notion-style) */
+.gtd-drag-handle {
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-right: 2px;
+  transition: opacity 0.12s ease;
+}
+
+.gtd-drag-handle[data-dragging="true"] {
+  opacity: 0.7;
+}
+
+/* Визуальный индикатор места вставки при перетаскивании блока */
+.ProseMirror-dropcursor,
+.gtd-dropcursor {
+  background-color: #191919 !important;
+  border-radius: 9999px;
+  pointer-events: none;
+}
+
+.dark .ProseMirror-dropcursor,
+.dark .gtd-dropcursor {
+  background-color: #ffffff !important;
 }

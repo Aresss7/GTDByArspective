@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X, FolderKanban, AlertCircle, ArrowRight } from 'lucide-react';
 import { Task, Project } from '@shared/types';
+import { Language } from '../i18n/translations';
 
 interface CreateProjectModalProps {
   isOpen: boolean;
@@ -10,6 +11,7 @@ interface CreateProjectModalProps {
   existingTaskId?: string;
   defaultFirstStepTitle?: string;
   onProjectCreated: (result: { project: Project; firstStep?: Task }) => Promise<void> | void;
+  language?: Language;
 }
 
 export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
@@ -19,7 +21,9 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
   existingTaskId,
   defaultFirstStepTitle,
   onProjectCreated,
+  language,
 }) => {
+  const isEn = (language || (typeof localStorage !== 'undefined' ? localStorage.getItem('gtd-language') : 'ru')) === 'en';
   const [title, setTitle] = useState(sourceTask ? sourceTask.title : '');
   const [description, setDescription] = useState(sourceTask ? sourceTask.notes || '' : '');
   const [firstStepTitle, setFirstStepTitle] = useState(defaultFirstStepTitle || '');
@@ -63,15 +67,15 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
     if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
 
     if (!title.trim()) {
-      alert('Пожалуйста, укажите название проекта.');
+      alert(isEn ? 'Please specify project title.' : 'Пожалуйста, укажите название проекта.');
       return;
     }
     if (!firstStepTitle.trim()) {
-      alert('Пожалуйста, укажите первый физический шаг проекта.');
+      alert(isEn ? 'Please specify the first physical step.' : 'Пожалуйста, укажите первый физический шаг проекта.');
       return;
     }
     if (!completionCriteria.trim()) {
-      alert('Пожалуйста, укажите критерий завершения проекта (обязательное поле).');
+      alert(isEn ? 'Please specify project completion criteria (required).' : 'Пожалуйста, укажите критерий завершения проекта (обязательное поле).');
       return;
     }
     if (isSubmitting) return;
@@ -95,7 +99,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
         onClose();
       }
     } catch (err: any) {
-      alert(err.message || 'Ошибка создания проекта');
+      alert(err.message || (isEn ? 'Failed to create project' : 'Ошибка создания проекта'));
     } finally {
       setIsSubmitting(false);
     }
@@ -114,8 +118,12 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
               <FolderKanban className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-lg font-bold tracking-tight">Новый проект</h2>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400">Желаемый результат из нескольких действий</p>
+              <h2 className="text-lg font-bold tracking-tight">
+                {isEn ? 'New Project' : 'Новый проект'}
+              </h2>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                {isEn ? 'Desired outcome requiring multiple actions' : 'Желаемый результат из нескольких действий'}
+              </p>
             </div>
           </div>
           <button
@@ -130,7 +138,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
         <div className="p-6 space-y-4 overflow-y-auto flex-1">
           <div>
             <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-400 mb-1.5">
-              Название проекта <span className="text-rose-500">*</span>
+              {isEn ? 'Project Title' : 'Название проекта'} <span className="text-rose-500">*</span>
             </label>
             <input
               type="text"
@@ -138,20 +146,20 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
               autoFocus
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="Например: Запустить интернет-магазин"
+              placeholder={isEn ? 'e.g. Launch online store' : 'Например: Запустить интернет-магазин'}
               className="w-full px-4 py-2.5 rounded-2xl bg-zinc-100 dark:bg-zinc-800/70 border border-transparent focus:border-indigo-500 dark:focus:border-purple-400 text-sm focus:outline-none transition-all placeholder:text-zinc-400"
             />
           </div>
 
           <div>
             <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-400 mb-1.5">
-              Описание (необязательно)
+              {isEn ? 'Description (optional)' : 'Описание (необязательно)'}
             </label>
             <textarea
               rows={2}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Контекст или детали..."
+              placeholder={isEn ? 'Context or details...' : 'Контекст или детали...'}
               className="w-full px-4 py-2 rounded-2xl bg-zinc-100 dark:bg-zinc-800/70 border border-transparent focus:border-indigo-500 dark:focus:border-purple-400 text-xs focus:outline-none resize-none placeholder:text-zinc-400"
             />
           </div>
@@ -159,13 +167,15 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
           {/* Блок первого шага с подсказкой */}
           <div className="p-4 bg-indigo-50/60 dark:bg-purple-950/30 rounded-2xl border border-indigo-100 dark:border-purple-900/50 space-y-2">
             <label className="block text-xs font-bold uppercase tracking-wider text-indigo-900 dark:text-purple-200">
-              Первый следующий шаг <span className="text-rose-500">*</span>
+              {isEn ? 'First Next Action' : 'Первый следующий шаг'} <span className="text-rose-500">*</span>
             </label>
             
             <div className="flex items-start space-x-2 text-xs text-indigo-900 dark:text-purple-200 bg-indigo-100/70 dark:bg-purple-900/40 p-3 rounded-xl">
               <AlertCircle className="w-4 h-4 shrink-0 text-indigo-600 dark:text-purple-400 mt-0.5" />
               <span>
-                <strong>Правило ГТД:</strong> Первый шаг должен быть одним конкретным действием, которое можно выполнить без дополнительного разложения на несколько шагов.
+                <strong>{isEn ? 'GTD Rule:' : 'Правило ГТД:'}</strong> {isEn
+                  ? 'The first step must be a concrete physical action that can be executed directly without further breakdown.'
+                  : 'Первый шаг должен быть одним конкретным действием, которое можно выполнить без дополнительного разложения на несколько шагов.'}
               </span>
             </div>
 
@@ -174,34 +184,34 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
               required
               value={firstStepTitle}
               onChange={(e) => setFirstStepTitle(e.target.value)}
-              placeholder="Например: Запросить прайс-лист у поставщика"
+              placeholder={isEn ? 'e.g. Request price list from supplier' : 'Например: Запросить прайс-лист у поставщика'}
               className="w-full px-4 py-2.5 rounded-xl bg-white dark:bg-zinc-800 border border-indigo-200 dark:border-purple-800/80 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
           </div>
 
           <div>
             <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-400 mb-1.5">
-              Примерный план действий
+              {isEn ? 'Approximate Plan' : 'Примерный план действий'}
             </label>
             <textarea
               rows={3}
               value={approximatePlan}
               onChange={(e) => setApproximatePlan(e.target.value)}
-              placeholder="1. Найти варианты&#10;2. Сравнить условия..."
+              placeholder={isEn ? '1. Research options\n2. Compare pricing...' : '1. Найти варианты\n2. Сравнить условия...'}
               className="w-full px-4 py-2 rounded-2xl bg-zinc-100 dark:bg-zinc-800/70 border border-transparent focus:border-indigo-500 dark:focus:border-purple-400 text-xs focus:outline-none font-mono"
             />
           </div>
 
           <div>
             <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-400 mb-1.5">
-              Критерий завершения <span className="text-rose-500">*</span>
+              {isEn ? 'Completion Criteria' : 'Критерий завершения'} <span className="text-rose-500">*</span>
             </label>
             <input
               type="text"
               required
               value={completionCriteria}
               onChange={(e) => setCompletionCriteria(e.target.value)}
-              placeholder="Когда проект считается закрытым? (обязательно)"
+              placeholder={isEn ? 'When is this project considered completed? (required)' : 'Когда проект считается закрытым? (обязательно)'}
               className="w-full px-4 py-2 rounded-2xl bg-zinc-100 dark:bg-zinc-800/70 border border-transparent focus:border-indigo-500 dark:focus:border-purple-400 text-xs focus:outline-none"
             />
           </div>
@@ -212,7 +222,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
               onClick={onClose}
               className="px-5 py-2.5 rounded-full text-xs font-semibold text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
             >
-              Отмена (Esc)
+              {isEn ? 'Cancel (Esc)' : 'Отмена (Esc)'}
             </button>
             <button
               type="button"
@@ -220,7 +230,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
               disabled={!title.trim() || !firstStepTitle.trim() || !completionCriteria.trim() || isSubmitting}
               className="flex items-center space-x-2 px-6 py-2.5 rounded-full bg-indigo-600 hover:bg-indigo-700 dark:bg-purple-600 dark:hover:bg-purple-500 disabled:opacity-50 text-white text-xs font-bold shadow-md cursor-pointer transition-all active:scale-95"
             >
-              <span>Создать и обработать 1-й шаг</span>
+              <span>{isEn ? 'Create & Process 1st Step' : 'Создать и обработать 1-й шаг'}</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
