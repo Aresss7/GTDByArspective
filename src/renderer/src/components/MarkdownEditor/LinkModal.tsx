@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { ExternalLink, Link2, X } from 'lucide-react';
 import { Language } from '../../i18n/translations';
+import { ModalPortal } from '../ModalPortal';
 
 interface LinkModalProps {
   isOpen: boolean;
@@ -59,7 +60,11 @@ export const LinkModal: React.FC<LinkModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-fadeIn">
+    <ModalPortal>
+      <div
+        className="fixed inset-0 !m-0 z-[120] flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-fadeIn"
+        style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+      >
       <div 
         className="w-full max-w-md bg-white dark:bg-[#191919] border border-zinc-200 dark:border-zinc-800 rounded-3xl p-6 shadow-2xl space-y-4"
         onClick={(e) => e.stopPropagation()}
@@ -144,5 +149,6 @@ export const LinkModal: React.FC<LinkModalProps> = ({
         </form>
       </div>
     </div>
+    </ModalPortal>
   );
 };

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { X, Smartphone, Wifi, Copy, Check, RefreshCw, ShieldCheck } from 'lucide-react';
 import { SyncPairingSession } from '@shared/types';
 import { Language } from '../i18n/translations';
+import { ModalPortal } from './ModalPortal';
 
 interface SyncPairingModalProps {
   isOpen: boolean;
@@ -124,7 +125,11 @@ export const SyncPairingModal: React.FC<SyncPairingModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs animate-fadeIn select-none p-4">
+    <ModalPortal>
+      <div
+        className="fixed inset-0 !m-0 z-[110] flex items-center justify-center bg-black/60 backdrop-blur-xs animate-fadeIn select-none p-4"
+        style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+      >
       <div 
         className="bg-white dark:bg-[#191919] text-zinc-900 dark:text-zinc-100 rounded-3xl shadow-2xl w-full max-w-md overflow-hidden border border-zinc-200 dark:border-zinc-800 transition-colors"
         onClick={(e) => e.stopPropagation()}
@@ -255,5 +260,6 @@ export const SyncPairingModal: React.FC<SyncPairingModalProps> = ({
         </footer>
       </div>
     </div>
+    </ModalPortal>
   );
 };

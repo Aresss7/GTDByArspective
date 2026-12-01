@@ -57,7 +57,7 @@ export const WindowTitleBar: React.FC<WindowTitleBarProps> = ({
 
   return (
     <header 
-      className="h-14 w-full bg-white dark:bg-[#191919] border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between select-none z-50 shrink-0 transition-colors"
+      className="h-14 w-full bg-white dark:bg-[#191919] border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between select-none z-30 shrink-0 transition-colors"
       style={{ WebkitAppRegion: 'drag' } as any}
       onDoubleClick={handleToggleMaximize}
     >

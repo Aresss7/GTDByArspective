@@ -5,6 +5,7 @@ import { CustomDatePicker } from './CustomDatePicker';
 import { CustomTimePicker } from './CustomTimePicker';
 import { TaskReminderPicker } from './TaskReminderPicker';
 import { Language } from '../i18n/translations';
+import { ModalPortal } from './ModalPortal';
 
 interface ScheduleTaskModalProps {
   task: Task | null;
@@ -81,10 +82,12 @@ export const ScheduleTaskModal: React.FC<ScheduleTaskModalProps> = ({
   };
 
   return (
-    <div 
-      className="fixed inset-0 z-[110] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-fadeIn select-none"
-      onClick={onClose}
-    >
+    <ModalPortal>
+      <div
+        className="fixed inset-0 !m-0 z-[120] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-fadeIn select-none"
+        style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+        onClick={onClose}
+      >
       <div 
         className="w-full max-w-md bg-white dark:bg-[#1c1c1e] rounded-3xl shadow-2xl border border-zinc-200 dark:border-zinc-800 overflow-hidden flex flex-col"
         onClick={(e) => e.stopPropagation()}
@@ -188,5 +191,6 @@ export const ScheduleTaskModal: React.FC<ScheduleTaskModalProps> = ({
         </form>
       </div>
     </div>
+    </ModalPortal>
   );
 };

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { FileText, Pin, Copy, Trash2, FolderInput } from 'lucide-react';
+import { FileText, Pin, Copy, Trash2, FolderInput, Unlink } from 'lucide-react';
 import { Task } from '@shared/types';
 import { Language } from '../i18n/translations';
 
@@ -8,10 +8,12 @@ interface NoteCardContextMenuProps {
   position: { x: number; y: number } | null;
   onClose: () => void;
   onOpen: (note: Task) => void;
-  onTogglePin: (note: Task) => void;
+  onTogglePin?: (note: Task) => void;
   onCopy: (note: Task) => void;
   onMove?: (note: Task) => void;
+  onDetachFromProject?: (note: Task) => void;
   onDelete: (note: Task) => void;
+  canDeleteContainer?: boolean;
   language?: Language;
 }
 
@@ -23,7 +25,9 @@ export const NoteCardContextMenu: React.FC<NoteCardContextMenuProps> = ({
   onTogglePin,
   onCopy,
   onMove,
+  onDetachFromProject,
   onDelete,
+  canDeleteContainer = false,
   language = 'ru',
 }) => {
   const menuRef = useRef<HTMLDivElement>(null);
@@ -67,6 +71,7 @@ export const NoteCardContextMenu: React.FC<NoteCardContextMenuProps> = ({
   const top = Math.min(position.y, window.innerHeight - menuHeight - 10);
 
   const isPinned = !note.parent_id && Boolean(note.is_pinned);
+  const isContainer = Boolean(note.is_container);
 
   return (
     <div
@@ -91,10 +96,18 @@ export const NoteCardContextMenu: React.FC<NoteCardContextMenuProps> = ({
         className="w-full flex items-center space-x-2.5 px-3 py-1.5 rounded-lg text-xs text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-[#282828] transition-colors cursor-pointer text-left"
       >
         <FileText className="w-3.5 h-3.5 text-zinc-400" />
-        <span>{isEn ? 'Open note' : 'Открыть заметку'}</span>
+        <span>
+          {isContainer
+            ? isEn
+              ? 'Open materials'
+              : 'Открыть материалы'
+            : isEn
+            ? 'Open note'
+            : 'Открыть заметку'}
+        </span>
       </button>
 
-      {!note.parent_id && (
+      {!isContainer && !note.parent_id && onTogglePin && (
         <button
           onClick={() => {
             onClose();
@@ -107,18 +120,20 @@ export const NoteCardContextMenu: React.FC<NoteCardContextMenuProps> = ({
         </button>
       )}
 
-      <button
-        onClick={() => {
-          onClose();
-          onCopy(note);
-        }}
-        className="w-full flex items-center space-x-2.5 px-3 py-1.5 rounded-lg text-xs text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-[#282828] transition-colors cursor-pointer text-left"
-      >
-        <Copy className="w-3.5 h-3.5 text-zinc-400" />
-        <span>{isEn ? 'Copy text' : 'Скопировать текст'}</span>
-      </button>
+      {!isContainer && (
+        <button
+          onClick={() => {
+            onClose();
+            onCopy(note);
+          }}
+          className="w-full flex items-center space-x-2.5 px-3 py-1.5 rounded-lg text-xs text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-[#282828] transition-colors cursor-pointer text-left"
+        >
+          <Copy className="w-3.5 h-3.5 text-zinc-400" />
+          <span>{isEn ? 'Copy text' : 'Скопировать текст'}</span>
+        </button>
+      )}
 
-      {onMove && (
+      {!isContainer && onMove && (
         <button
           onClick={() => {
             onClose();
@@ -131,18 +146,52 @@ export const NoteCardContextMenu: React.FC<NoteCardContextMenuProps> = ({
         </button>
       )}
 
-      <div className="border-t border-zinc-100 dark:border-zinc-800 my-1" />
+      {onDetachFromProject && (
+        <button
+          onClick={() => {
+            onClose();
+            onDetachFromProject(note);
+          }}
+          className="w-full flex items-center space-x-2.5 px-3 py-1.5 rounded-lg text-xs text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-[#282828] transition-colors cursor-pointer text-left font-medium"
+        >
+          <Unlink className="w-3.5 h-3.5 text-zinc-500" />
+          <span>{isEn ? 'Unlink from project' : 'Отвязать от проекта'}</span>
+        </button>
+      )}
 
-      <button
-        onClick={() => {
-          onClose();
-          onDelete(note);
-        }}
-        className="w-full flex items-center space-x-2.5 px-3 py-1.5 rounded-lg text-xs text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer text-left font-medium"
-      >
-        <Trash2 className="w-3.5 h-3.5" />
-        <span>{isEn ? 'Move to Trash' : 'Переместить в Мусор'}</span>
-      </button>
+      {(!isContainer || canDeleteContainer) ? (
+        <>
+          <div className="border-t border-zinc-100 dark:border-zinc-800 my-1" />
+
+          <button
+            onClick={() => {
+              onClose();
+              onDelete(note);
+            }}
+            className="w-full flex items-center space-x-2.5 px-3 py-1.5 rounded-lg text-xs text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer text-left font-medium"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>{isEn ? 'Move to Trash' : 'Переместить в Мусор'}</span>
+          </button>
+        </>
+      ) : (
+        <>
+          <div className="border-t border-zinc-100 dark:border-zinc-800 my-1" />
+          <div
+            className="w-full flex items-center space-x-2.5 px-3 py-1.5 rounded-lg text-xs text-zinc-400 dark:text-zinc-500 cursor-not-allowed text-left opacity-60"
+            title={
+              isEn
+                ? 'Deletion unavailable: contains nested pages'
+                : 'Удаление недоступно: внутри есть вложенные страницы'
+            }
+          >
+            <Trash2 className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">
+              {isEn ? 'Move to Trash (not empty)' : 'Удаление недоступно (не пусто)'}
+            </span>
+          </div>
+        </>
+      )}
     </div>
   );
 };

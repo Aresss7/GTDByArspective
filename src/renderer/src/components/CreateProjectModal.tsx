@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { createPortal } from 'react-dom';
 import { X, FolderKanban, AlertCircle, ArrowRight } from 'lucide-react';
 import { Task, Project } from '@shared/types';
 import { Language } from '../i18n/translations';
+import { ModalPortal } from './ModalPortal';
 
 interface CreateProjectModalProps {
   isOpen: boolean;
@@ -105,8 +105,12 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
     }
   };
 
-  return createPortal(
-    <div className="fixed inset-0 z-[130] flex items-center justify-center bg-black/60 backdrop-blur-sm animate-fadeIn select-none">
+  return (
+    <ModalPortal>
+      <div
+        className="fixed inset-0 !m-0 z-[130] flex items-center justify-center bg-black/60 backdrop-blur-sm animate-fadeIn select-none"
+        style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+      >
       <div 
         className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 rounded-3xl shadow-2xl w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden border border-zinc-200 dark:border-zinc-800 transition-colors"
         onClick={(e) => e.stopPropagation()}
@@ -236,7 +240,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
           </div>
         </div>
       </div>
-    </div>,
-    document.body
+    </div>
+    </ModalPortal>
   );
 };

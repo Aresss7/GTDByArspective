@@ -2,6 +2,7 @@ import React from 'react';
 import { AlertTriangle, Trash2, ArrowUpRight, X } from 'lucide-react';
 import { Task } from '@shared/types';
 import { Language, translations } from '../i18n/translations';
+import { ModalPortal } from './ModalPortal';
 
 interface DeletePageModalProps {
   page: Task;
@@ -27,10 +28,12 @@ export const DeletePageModal: React.FC<DeletePageModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div
-      className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fadeIn select-none"
-      onClick={onClose}
-    >
+    <ModalPortal>
+      <div
+        className="fixed inset-0 !m-0 z-[120] flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fadeIn select-none"
+        style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+        onClick={onClose}
+      >
       <div
         className="w-full max-w-md bg-white dark:bg-[#1f1f1f] border border-zinc-200 dark:border-zinc-800 rounded-3xl p-6 shadow-2xl space-y-4"
         onClick={(e) => e.stopPropagation()}
@@ -127,5 +130,6 @@ export const DeletePageModal: React.FC<DeletePageModalProps> = ({
         </div>
       </div>
     </div>
+    </ModalPortal>
   );
 };

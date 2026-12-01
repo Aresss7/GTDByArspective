@@ -202,13 +202,22 @@ export function registerSystemIpc(): void {
         }
       }
 
-      fileStream.end();
+      await new Promise<void>((resolve, reject) => {
+        fileStream.on('finish', resolve);
+        fileStream.on('error', reject);
+        fileStream.end();
+      });
 
       return {
         success: true,
         filePath: targetFilePath,
       };
     } catch (err: any) {
+      try {
+        if (fs.existsSync(targetFilePath)) {
+          fs.unlinkSync(targetFilePath);
+        }
+      } catch {}
       console.error('[DownloadUpdate] Error downloading file:', err);
       return {
         success: false,

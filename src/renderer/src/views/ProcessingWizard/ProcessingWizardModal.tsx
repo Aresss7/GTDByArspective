@@ -23,6 +23,7 @@ import { CustomDatePicker } from '../../components/CustomDatePicker';
 import { CustomTimePicker } from '../../components/CustomTimePicker';
 import { SelectProjectModal } from '../../components/SelectProjectModal';
 import { Language } from '../../i18n/translations';
+import { ModalPortal } from '../../components/ModalPortal';
 
 interface ProcessingWizardModalProps {
   isOpen: boolean;
@@ -443,7 +444,11 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
   const currentProject = currentTask?.project_id ? projects.find((p) => p.id === currentTask.project_id) : null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-md animate-fadeIn select-none">
+    <ModalPortal>
+      <div
+        className="fixed inset-0 !m-0 z-[110] flex items-center justify-center bg-black/60 backdrop-blur-md animate-fadeIn select-none"
+        style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+      >
       <div className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 w-full max-w-3xl h-[85vh] max-h-[720px] rounded-3xl shadow-2xl flex flex-col overflow-hidden border border-zinc-200 dark:border-zinc-800 transition-colors">
         {/* Минималистичная верхняя навигационная панель мастера (скрыта, когда разбор завершён) */}
         {currentTask && (
@@ -1005,5 +1010,6 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
         onSelectProject={handleChooseProjectForTask}
       />
     </div>
+    </ModalPortal>
   );
 };

@@ -28,6 +28,7 @@ export interface Task {
   waiting_for?: string | null;
   check_date?: string | null;     // YYYY-MM-DD
   is_pinned?: boolean | number;
+  is_container?: boolean | number;
   position?: number;
   parent_id?: string | null;
   previous_destination?: TaskDestination | null;
@@ -49,6 +50,7 @@ export interface Project {
   completion_criteria?: string;
   status: ProjectStatus;
   is_pinned?: boolean | number;
+  is_container?: boolean | number;
   position?: number;
   created_at: string;
   updated_at: string;
@@ -182,6 +184,8 @@ export interface GtdApi {
   }) => Promise<{ project: Project; firstStep?: Task }>;
   updateProject: (id: string, updates: Partial<Project>) => Promise<Project>;
   deleteProject: (id: string, permanent?: boolean) => Promise<boolean>;
+  ensureProjectContainer?: (projectId: string) => Promise<Task | null>;
+  detachProjectContainer?: (containerId: string, unlinkedTitle?: string) => Promise<Task>;
 
   // Processing session
   getActiveSession: () => Promise<ProcessingSession | null>;

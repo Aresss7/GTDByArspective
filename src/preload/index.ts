@@ -35,6 +35,10 @@ const api: GtdApi = {
     ipcRenderer.invoke('projects:update', id, updates),
   deleteProject: (id: string, permanent?: boolean) =>
     ipcRenderer.invoke('projects:delete', id, permanent),
+  ensureProjectContainer: (projectId: string) =>
+    ipcRenderer.invoke('projects:ensureContainer', projectId),
+  detachProjectContainer: (containerId: string, unlinkedTitle?: string) =>
+    ipcRenderer.invoke('projects:detachContainer', containerId, unlinkedTitle),
 
   // Processing session
   getActiveSession: () =>

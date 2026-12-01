@@ -27,9 +27,25 @@ export class TaskRepository {
 
   getByProjectId(projectId: string): Task[] {
     const stmt = this.db.prepare(
-      "SELECT * FROM tasks WHERE project_id = ? AND deleted_at IS NULL AND destination != 'trash' ORDER BY project_order ASC, created_at ASC"
+      "SELECT * FROM tasks WHERE project_id = ? AND deleted_at IS NULL AND destination NOT IN ('trash', 'notes') AND COALESCE(is_container, 0) = 0 ORDER BY project_order ASC, created_at ASC"
     );
     return stmt.all(projectId) as Task[];
+  }
+
+  getContainerByProjectId(projectId: string): Task | null {
+    const stmt = this.db.prepare(
+      "SELECT * FROM tasks WHERE project_id = ? AND deleted_at IS NULL AND destination = 'notes' AND COALESCE(is_container, 0) = 1 LIMIT 1"
+    );
+    return (stmt.get(projectId) as Task) || null;
+  }
+
+  getMaterialsByProjectId(projectId: string): Task[] {
+    const container = this.getContainerByProjectId(projectId);
+    if (!container) return [];
+    const stmt = this.db.prepare(
+      "SELECT * FROM tasks WHERE parent_id = ? AND deleted_at IS NULL AND destination = 'notes' AND status = 'active' ORDER BY position ASC, updated_at DESC"
+    );
+    return stmt.all(container.id) as Task[];
   }
 
   getById(id: string): Task | null {
@@ -42,10 +58,11 @@ export class TaskRepository {
     const id = data.id || `task_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`;
     const now = new Date().toISOString();
 
+    const isContainer = data.is_container ? 1 : 0;
     const task: Task = {
       id,
       title: data.title,
-      notes: data.notes || undefined,
+      notes: isContainer ? undefined : data.notes || undefined,
       destination: data.destination || 'inbox',
       status: data.status || 'active',
       project_id: data.project_id || undefined,
@@ -59,6 +76,7 @@ export class TaskRepository {
       waiting_for: data.waiting_for || undefined,
       check_date: data.check_date || undefined,
       is_pinned: data.parent_id ? 0 : (data.is_pinned ? 1 : 0),
+      is_container: isContainer,
       position: data.position !== undefined ? data.position : 0,
       parent_id: data.parent_id || undefined,
       previous_destination: data.previous_destination || undefined,
@@ -73,13 +91,13 @@ export class TaskRepository {
       INSERT INTO tasks (
         id, title, notes, destination, status, project_id, project_order,
         due_date, due_time, scheduled_date, scheduled_time, delegated_to,
-        delegated_date, waiting_for, check_date, is_pinned, position, parent_id, previous_destination,
+        delegated_date, waiting_for, check_date, is_pinned, is_container, position, parent_id, previous_destination,
         reminder_offset,
         created_at, updated_at, completed_at, deleted_at
       ) VALUES (
         @id, @title, @notes, @destination, @status, @project_id, @project_order,
         @due_date, @due_time, @scheduled_date, @scheduled_time, @delegated_to,
-        @delegated_date, @waiting_for, @check_date, @is_pinned, @position, @parent_id, @previous_destination,
+        @delegated_date, @waiting_for, @check_date, @is_pinned, @is_container, @position, @parent_id, @previous_destination,
         @reminder_offset,
         @created_at, @updated_at, @completed_at, @deleted_at
       )
@@ -102,6 +120,7 @@ export class TaskRepository {
       waiting_for: task.waiting_for || null,
       check_date: task.check_date || null,
       is_pinned: task.is_pinned ? 1 : 0,
+      is_container: isContainer,
       position: task.position ?? 0,
       parent_id: task.parent_id || null,
       previous_destination: task.previous_destination || null,
@@ -112,7 +131,7 @@ export class TaskRepository {
       deleted_at: task.deleted_at || null,
     });
 
-    if (task.project_id) {
+    if (task.project_id && task.destination !== 'notes' && task.destination !== 'trash') {
       try {
         const proj = this.db.prepare('SELECT first_step_task_id FROM projects WHERE id = ?').get(task.project_id) as any;
         if (proj && !proj.first_step_task_id) {
@@ -153,6 +172,8 @@ export class TaskRepository {
     }
 
     const effectiveParentId = updates.parent_id !== undefined ? updates.parent_id : existing.parent_id;
+    const effectiveIsContainer =
+      updates.is_container !== undefined ? (updates.is_container ? 1 : 0) : (existing.is_container ? 1 : 0);
     const effectiveIsPinned = effectiveParentId
       ? 0
       : (updates.is_pinned !== undefined ? (updates.is_pinned ? 1 : 0) : (existing.is_pinned ? 1 : 0));
@@ -160,7 +181,9 @@ export class TaskRepository {
     const updatedTask: Task = {
       ...existing,
       ...updates,
+      notes: effectiveIsContainer ? undefined : (updates.notes !== undefined ? updates.notes : existing.notes),
       is_pinned: effectiveIsPinned,
+      is_container: effectiveIsContainer,
       position: updates.position !== undefined ? updates.position : existing.position,
       parent_id: effectiveParentId || null,
       reminder_offset: updates.reminder_offset !== undefined ? updates.reminder_offset : existing.reminder_offset,
@@ -187,6 +210,7 @@ export class TaskRepository {
         waiting_for = @waiting_for,
         check_date = @check_date,
         is_pinned = @is_pinned,
+        is_container = @is_container,
         position = @position,
         parent_id = @parent_id,
         previous_destination = @previous_destination,
@@ -214,6 +238,7 @@ export class TaskRepository {
       waiting_for: updatedTask.waiting_for || null,
       check_date: updatedTask.check_date || null,
       is_pinned: updatedTask.is_pinned ? 1 : 0,
+      is_container: effectiveIsContainer,
       position: updatedTask.position ?? 0,
       parent_id: updatedTask.parent_id || null,
       previous_destination: updatedTask.previous_destination || null,
@@ -223,7 +248,22 @@ export class TaskRepository {
       deleted_at: updatedTask.deleted_at || null,
     });
 
-    if (updatedTask.project_id) {
+    if (existing.project_id && (updatedTask.project_id !== existing.project_id || updatedTask.destination === 'notes' || updatedTask.destination === 'trash')) {
+      try {
+        const oldProj = this.db.prepare('SELECT first_step_task_id FROM projects WHERE id = ?').get(existing.project_id) as any;
+        if (oldProj && oldProj.first_step_task_id === updatedTask.id) {
+          const nextStep = this.db.prepare(
+            "SELECT id FROM tasks WHERE project_id = ? AND id != ? AND deleted_at IS NULL AND destination NOT IN ('trash', 'notes') ORDER BY project_order ASC, created_at ASC LIMIT 1"
+          ).get(existing.project_id, updatedTask.id) as { id: string } | undefined;
+          this.db.prepare('UPDATE projects SET first_step_task_id = ?, updated_at = ? WHERE id = ?')
+            .run(nextStep ? nextStep.id : null, updatedTask.updated_at, existing.project_id);
+        }
+      } catch (e) {
+        console.warn('Failed to clear/reassign project first step on task update:', e);
+      }
+    }
+
+    if (updatedTask.project_id && updatedTask.destination !== 'notes' && updatedTask.destination !== 'trash') {
       try {
         const proj = this.db.prepare('SELECT first_step_task_id FROM projects WHERE id = ?').get(updatedTask.project_id) as any;
         if (proj && !proj.first_step_task_id) {
@@ -238,6 +278,18 @@ export class TaskRepository {
   }
 
   delete(id: string, permanent: boolean = false): boolean {
+    const existing = this.getById(id);
+    if (existing && Boolean(existing.is_container)) {
+      const childRow = this.db
+        .prepare(
+          "SELECT COUNT(*) as cnt FROM tasks WHERE parent_id = ? AND destination = 'notes' AND deleted_at IS NULL"
+        )
+        .get(id) as { cnt: number };
+      if (childRow && childRow.cnt > 0) {
+        throw new Error('Cannot delete non-empty project materials container');
+      }
+    }
+
     if (permanent) {
       const now = new Date().toISOString();
       const stmt = this.db.prepare('DELETE FROM tasks WHERE id = ?');
@@ -281,5 +333,57 @@ export class TaskRepository {
   getCompletedTasks(): Task[] {
     const stmt = this.db.prepare("SELECT * FROM tasks WHERE status = 'completed' ORDER BY completed_at DESC");
     return stmt.all() as Task[];
+  }
+
+  /**
+   * Отвязывает корневой контейнер материалов от завершённого или удалённого проекта.
+   * Контейнер становится обычной заметкой в разделе «Заметки», вложенные страницы и их содержимое сохраняются.
+   */
+  detachContainer(containerId: string, unlinkedTitle?: string): Task {
+    const existing = this.getById(containerId);
+    if (!existing) {
+      throw new Error(`Container with id ${containerId} not found`);
+    }
+
+    if (existing.project_id) {
+      const proj = this.db
+        .prepare('SELECT status, deleted_at FROM projects WHERE id = ?')
+        .get(existing.project_id) as { status: string; deleted_at: string | null } | undefined;
+      if (proj && proj.status === 'active' && !proj.deleted_at) {
+        throw new Error('Cannot detach materials container from an active project');
+      }
+    }
+
+    const now = new Date().toISOString();
+    const tx = this.db.transaction(() => {
+      const queue: string[] = [containerId];
+      const visited = new Set<string>([containerId]);
+      const childStmt = this.db.prepare('SELECT id FROM tasks WHERE parent_id = ?');
+      const clearChildProjStmt = this.db.prepare(
+        'UPDATE tasks SET project_id = NULL, updated_at = ? WHERE id = ? AND project_id IS NOT NULL'
+      );
+
+      while (queue.length > 0) {
+        const currId = queue.shift()!;
+        const children = childStmt.all(currId) as Array<{ id: string }>;
+        for (const child of children) {
+          if (!visited.has(child.id)) {
+            visited.add(child.id);
+            queue.push(child.id);
+            clearChildProjStmt.run(now, child.id);
+          }
+        }
+      }
+
+      const finalTitle = unlinkedTitle?.trim() || existing.title;
+      this.db
+        .prepare(
+          'UPDATE tasks SET project_id = NULL, is_container = 0, title = ?, updated_at = ? WHERE id = ?'
+        )
+        .run(finalTitle, now, containerId);
+    });
+
+    tx();
+    return this.getById(containerId)!;
   }
 }

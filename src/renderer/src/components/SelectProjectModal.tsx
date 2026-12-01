@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { FolderKanban, Search, X } from 'lucide-react';
 import { Project } from '@shared/types';
+import { ModalPortal } from './ModalPortal';
 
 interface SelectProjectModalProps {
   isOpen: boolean;
@@ -75,10 +76,12 @@ export const SelectProjectModal: React.FC<SelectProjectModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div
-      className="fixed inset-0 z-[120] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-fadeIn select-none"
-      onClick={onClose}
-    >
+    <ModalPortal>
+      <div
+        className="fixed inset-0 !m-0 z-[130] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-fadeIn select-none"
+        style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+        onClick={onClose}
+      >
       <div
         className="w-full max-w-md bg-white dark:bg-zinc-900 rounded-3xl shadow-2xl border border-zinc-200 dark:border-zinc-800 overflow-hidden flex flex-col max-h-[80vh]"
         onClick={(e) => e.stopPropagation()}
@@ -206,5 +209,6 @@ export const SelectProjectModal: React.FC<SelectProjectModalProps> = ({
         </div>
       </div>
     </div>
+    </ModalPortal>
   );
 };

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback } from 'react';
-import { Plus, CheckSquare, Inbox as InboxIcon, Play, Edit2, Trash2, Search } from 'lucide-react';
+import { Plus, CheckSquare, Inbox as InboxIcon, Play, Edit2, Trash2, Search, RefreshCw } from 'lucide-react';
 import { Navigation, NavigationTab } from './components/Navigation';
 import { UniversalAddModal } from './components/UniversalAddModal';
 import { EditTaskModal } from './components/EditTaskModal';
@@ -19,6 +19,7 @@ import { UpdateBanner } from './components/UpdateBanner';
 import { ConfirmDeleteModal } from './components/ConfirmDeleteModal';
 import { DelegateTaskModal } from './components/DelegateTaskModal';
 import { ScheduleTaskModal } from './components/ScheduleTaskModal';
+import { ModalPortal } from './components/ModalPortal';
 import { useToast } from './components/ToastNotification';
 import { Checkbox } from './components/Checkbox';
 import { Task, Project, TaskDestination, WindowCloseAction } from '@shared/types';
@@ -30,6 +31,7 @@ export const App: React.FC = () => {
   const { showToast } = useToast();
   // Стартовый экран по умолчанию — «Текущие действия»
   const [activeTab, setActiveTab] = useState<NavigationTab>('next_actions');
+  const [tabResetSignal, setTabResetSignal] = useState(0);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [universalAddInitialMode, setUniversalAddInitialMode] = useState<'quick' | 'full' | undefined>(undefined);
   const [explicitDestination, setExplicitDestination] = useState<TaskDestination | null>(null);
@@ -48,6 +50,7 @@ export const App: React.FC = () => {
 
   const [tasks, setTasks] = useState<Task[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
+  const [trashProjects, setTrashProjects] = useState<Project[]>([]);
   const [nextActionsSearch, setNextActionsSearch] = useState('');
   const [inboxSearch, setInboxSearch] = useState('');
   
@@ -67,6 +70,8 @@ export const App: React.FC = () => {
   const [isDownloadingUpdate, setIsDownloadingUpdate] = useState(false);
   const [updateDownloadPercent, setUpdateDownloadPercent] = useState(0);
   const [downloadedFilePath, setDownloadedFilePath] = useState<string | null>(null);
+  const [updateError, setUpdateError] = useState<string | null>(null);
+  const [isInstallConfirmOpen, setIsInstallConfirmOpen] = useState(false);
   const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<string | null>(null);
   const [settingsTargetSection, setSettingsTargetSection] = useState<string | null>(null);
 
@@ -187,13 +192,15 @@ export const App: React.FC = () => {
   const refreshData = async () => {
     if (window.gtdApi) {
       try {
-        const [allTasks, trashTasks, allProjects] = await Promise.all([
+        const [allTasks, trashTasks, allProjects, deletedProjects] = await Promise.all([
           window.gtdApi.getAllTasks(),
           window.gtdApi.getTrashTasks(),
           window.gtdApi.getProjects(),
+          window.gtdApi.getTrashProjects ? window.gtdApi.getTrashProjects() : Promise.resolve([]),
         ]);
         setTasks([...(allTasks || []), ...(trashTasks || [])]);
         setProjects(allProjects || []);
+        setTrashProjects(deletedProjects || []);
       } catch (e) {
         console.warn('API error during refresh:', e);
       }
@@ -283,8 +290,9 @@ export const App: React.FC = () => {
   }, []);
 
   const handleCheckUpdate = useCallback(async (isManual = false) => {
-    if (!window.gtdApi?.checkUpdate) return;
+    if (!window.gtdApi?.checkUpdate) return null;
     setCheckingUpdate(true);
+    setUpdateError(null);
     try {
       const res = await window.gtdApi.checkUpdate();
       setUpdateInfo({
@@ -296,7 +304,21 @@ export const App: React.FC = () => {
         releaseUrl: res.releaseUrl,
         downloadUrl: res.downloadUrl,
         fileName: res.fileName,
+        error: res.error,
       });
+
+      if (res.error) {
+        setUpdateError(res.error);
+        if (isManual) {
+          showToast(
+            language === 'en'
+              ? `Failed to check for updates: ${res.error}`
+              : `Не удалось проверить обновления: ${res.error}`,
+            'error'
+          );
+        }
+        return res;
+      }
 
       if (res.hasUpdate && res.latestVersion) {
         const updateKey = `gtd-update-notified-${res.latestVersion}`;
@@ -316,57 +338,99 @@ export const App: React.FC = () => {
           'success'
         );
       }
+      return res;
     } catch (e: any) {
       console.warn('Update check error:', e);
+      const errMsg = e?.message || (language === 'en' ? 'Failed to check for updates' : 'Не удалось проверить обновления');
+      setUpdateError(errMsg);
       if (isManual) {
         showToast(
           language === 'en' ? 'Failed to check for updates' : 'Не удалось проверить обновления',
           'error'
         );
       }
+      return null;
     } finally {
       setCheckingUpdate(false);
     }
   }, [language, showToast]);
 
-  const handleStartDownloadUpdate = useCallback(async () => {
-    if (!updateInfo?.downloadUrl || !window.gtdApi?.downloadUpdate) return;
-    if (isDownloadingUpdate) return;
-    setIsDownloadingUpdate(true);
-    setUpdateDownloadPercent(0);
-    try {
-      const res = await window.gtdApi.downloadUpdate(updateInfo.downloadUrl, updateInfo.fileName);
-      if (res.success && res.filePath) {
-        setDownloadedFilePath(res.filePath);
+  const handleStartDownloadUpdate = useCallback(
+    async (overrideTarget?: { downloadUrl?: string; fileName?: string }) => {
+      const downloadUrl = overrideTarget?.downloadUrl ?? updateInfo?.downloadUrl;
+      const fileName = overrideTarget?.fileName ?? updateInfo?.fileName;
+      if (!downloadUrl || !window.gtdApi?.downloadUpdate) {
+        const missingMsg =
+          language === 'en'
+            ? 'Direct installer file was not found in the release.'
+            : 'Прямой файл установщика не найден в релизе.';
+        setUpdateError(missingMsg);
+        showToast(missingMsg, 'error');
+        return;
+      }
+      if (isDownloadingUpdate) return;
+      setUpdateError(null);
+      setIsDownloadingUpdate(true);
+      setUpdateDownloadPercent(0);
+      try {
+        const res = await window.gtdApi.downloadUpdate(downloadUrl, fileName);
+        if (res.success && res.filePath) {
+          setDownloadedFilePath(res.filePath);
+          showToast(
+            language === 'en'
+              ? 'Update successfully downloaded! Click "Install & Restart" when ready.'
+              : 'Обновление успешно скачано! Нажмите «Установить и перезапустить», когда будете готовы.',
+            'success'
+          );
+        } else {
+          const errMsg = res.error || (language === 'en' ? 'unknown error' : 'неизвестная ошибка');
+          setUpdateError(errMsg);
+          showToast(
+            language === 'en'
+              ? `Download error: ${errMsg}`
+              : `Ошибка скачивания: ${errMsg}`,
+            'error'
+          );
+        }
+      } catch (err: any) {
+        console.error('Download update error:', err);
+        const errMsg = err?.message || (language === 'en' ? 'unknown error' : 'неизвестная ошибка');
+        setUpdateError(errMsg);
         showToast(
           language === 'en'
-            ? 'Update successfully downloaded! Click "Install & Restart"'
-            : 'Обновление успешно скачано! Нажмите «Установить и перезапустить»',
-          'success'
-        );
-      } else {
-        showToast(
-          language === 'en'
-            ? `Download error: ${res.error || 'unknown'}`
-            : `Ошибка скачивания: ${res.error || 'неизвестно'}`,
+            ? `Download error: ${errMsg}`
+            : `Ошибка скачивания: ${errMsg}`,
           'error'
         );
+      } finally {
+        setIsDownloadingUpdate(false);
       }
-    } catch (err: any) {
-      console.error('Download update error:', err);
-      showToast(
-        language === 'en'
-          ? `Download error: ${err.message}`
-          : `Ошибка скачивания: ${err.message}`,
-        'error'
-      );
-    } finally {
-      setIsDownloadingUpdate(false);
-    }
-  }, [updateInfo, isDownloadingUpdate, language, showToast]);
+    },
+    [updateInfo, isDownloadingUpdate, language, showToast]
+  );
 
-  const handleInstallUpdate = useCallback(async () => {
+  // Нажатие «Обновить» в верхней панели: проверяет обновление и сразу запускает скачивание
+  const handleBannerUpdateAction = useCallback(async () => {
+    if (checkingUpdate || isDownloadingUpdate) return;
+    const checked = await handleCheckUpdate(true);
+    if (!checked || checked.error || !checked.hasUpdate) {
+      return;
+    }
+    await handleStartDownloadUpdate({
+      downloadUrl: checked.downloadUrl,
+      fileName: checked.fileName,
+    });
+  }, [checkingUpdate, isDownloadingUpdate, handleCheckUpdate, handleStartDownloadUpdate]);
+
+  // Установка обновления возможна только после явного подтверждения пользователем
+  const handleInstallUpdate = useCallback(() => {
+    if (!downloadedFilePath) return;
+    setIsInstallConfirmOpen(true);
+  }, [downloadedFilePath]);
+
+  const handleConfirmInstallUpdate = useCallback(async () => {
     if (!downloadedFilePath || !window.gtdApi?.installUpdate) return;
+    setIsInstallConfirmOpen(false);
     try {
       showToast(
         language === 'en'
@@ -377,10 +441,12 @@ export const App: React.FC = () => {
       await window.gtdApi.installUpdate(downloadedFilePath);
     } catch (err: any) {
       console.error('Install update error:', err);
+      const errMsg = err?.message || (language === 'en' ? 'unknown error' : 'неизвестная ошибка');
+      setUpdateError(errMsg);
       showToast(
         language === 'en'
-          ? `Failed to launch installer: ${err.message}`
-          : `Ошибка запуска установщика: ${err.message}`,
+          ? `Failed to launch installer: ${errMsg}`
+          : `Ошибка запуска установщика: ${errMsg}`,
         'error'
       );
     }
@@ -748,7 +814,7 @@ export const App: React.FC = () => {
     // 1. Все обычные задачи Следующих действий
     // 2. Все активные задачи, привязанные к проектам (project_id)
     const candidateTasks = tasks.filter((t) => {
-      if (t.status !== 'active' || t.deleted_at || t.destination === 'trash') return false;
+      if (t.status !== 'active' || t.deleted_at || t.destination === 'trash' || t.destination === 'notes') return false;
       return t.destination === 'next_actions' || Boolean(t.project_id) || (
         (t.destination === 'calendar' || Boolean(t.scheduled_date)) && (
           !(t.scheduled_date || t.due_date) || (t.scheduled_date || t.due_date)!.split('T')[0].split(' ')[0] <= sevenDaysLaterStr
@@ -901,9 +967,12 @@ export const App: React.FC = () => {
           <UpdateBanner
             version={updateInfo.latestVersion}
             releaseName={updateInfo.releaseName}
+            isChecking={checkingUpdate}
             isDownloading={isDownloadingUpdate}
             downloadPercent={updateDownloadPercent}
             isDownloaded={Boolean(downloadedFilePath)}
+            updateError={updateError}
+            onUpdateClick={handleBannerUpdateAction}
             onGoToSettings={handleGoToSettingsUpdate}
             onInstallAndRestart={handleInstallUpdate}
             onDismiss={() => setDismissedUpdateVersion(updateInfo.latestVersion || '')}
@@ -915,7 +984,10 @@ export const App: React.FC = () => {
           {/* Боковая панель навигации Arspective GTD */}
           <Navigation
             activeTab={activeTab}
-            onSelectTab={setActiveTab}
+            onSelectTab={(tab) => {
+              setActiveTab(tab);
+              setTabResetSignal((s) => s + 1);
+            }}
             inboxCount={allInboxTasks.length}
             completedCount={completedTasksCount}
             trashCount={trashItemsCount}
@@ -942,6 +1014,8 @@ export const App: React.FC = () => {
               onRefreshData={refreshData}
               onProcessTask={handleProcessSingleTask}
               language={language}
+              autoSaveNotesOnExit={autoSaveNotesOnExit}
+              resetSignal={tabResetSignal}
             />
           )}
 
@@ -983,10 +1057,13 @@ export const App: React.FC = () => {
           {activeTab === 'notes' && (
             <NotesView
               tasks={tasks}
+              projects={projects}
+              trashProjects={trashProjects}
               onTaskUpdated={refreshData}
               onOpenAddTask={() => openAddModal('notes')}
               language={language}
               autoSaveNotesOnExit={autoSaveNotesOnExit}
+              resetSignal={tabResetSignal}
             />
           )}
 
@@ -1005,6 +1082,8 @@ export const App: React.FC = () => {
               projects={projects}
               onTaskUpdated={refreshData}
               language={language}
+              autoSaveNotesOnExit={autoSaveNotesOnExit}
+              resetSignal={tabResetSignal}
             />
           )}
 
@@ -1394,6 +1473,52 @@ export const App: React.FC = () => {
         onCreateProjectRequested={handleCreateProjectFromWizard}
         language={language}
       />
+
+      {/* Подтверждение установки обновления и перезапуска приложения */}
+      {isInstallConfirmOpen && (
+        <ModalPortal>
+          <div
+            className="fixed inset-0 !m-0 z-[130] flex items-center justify-center bg-black/60 backdrop-blur-xs select-none p-4 animate-fadeIn"
+            style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+            onClick={() => setIsInstallConfirmOpen(false)}
+          >
+            <div
+              className="bg-white dark:bg-[#222222] text-zinc-900 dark:text-zinc-100 rounded-3xl shadow-2xl w-full max-w-sm p-6 border border-zinc-200 dark:border-zinc-700 space-y-4"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-start space-x-3.5">
+                <div className="w-10 h-10 rounded-2xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                  <RefreshCw className="w-5 h-5" />
+                </div>
+                <div className="space-y-1">
+                  <h4 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
+                    {t.updatesInstallConfirmTitle}
+                  </h4>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
+                    {t.updatesInstallConfirmDesc}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center justify-end space-x-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsInstallConfirmOpen(false)}
+                  className="px-4 py-2 rounded-full text-xs font-semibold text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                >
+                  {t.cancel}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmInstallUpdate}
+                  className="px-4 py-2 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-xs transition-all cursor-pointer active:scale-95"
+                >
+                  {t.updatesInstallConfirmBtn}
+                </button>
+              </div>
+            </div>
+          </div>
+        </ModalPortal>
+      )}
     </div>
   );
 };

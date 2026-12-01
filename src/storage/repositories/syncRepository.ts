@@ -414,6 +414,10 @@ export class SyncRepository {
           const tWaitingFor = t.waiting_for !== undefined ? t.waiting_for : (t.waitingFor !== undefined ? t.waitingFor : null);
           const tCheckDate = t.check_date !== undefined ? t.check_date : (t.checkDate !== undefined ? t.checkDate : null);
           const tIsPinned = t.is_pinned !== undefined ? (t.is_pinned ? 1 : 0) : (t.isPinned !== undefined ? (t.isPinned ? 1 : 0) : 0);
+          const hasIsContainerField = t.is_container !== undefined || t.isContainer !== undefined;
+          const tIsContainer = hasIsContainerField
+            ? ((t.is_container !== undefined ? t.is_container : t.isContainer) ? 1 : 0)
+            : undefined;
           const tPosition = t.position !== undefined ? Number(t.position) : (t.order !== undefined ? Number(t.order) : (t.sort_order !== undefined ? Number(t.sort_order) : undefined));
 
           // Нормализуем parent_id (если мобильный клиент передал пустую строку или строку "null")
@@ -465,6 +469,24 @@ export class SyncRepository {
 
           const local = this.taskRepo.getById(taskId);
           if (!local) {
+            let finalIsContainer =
+              tIsContainer !== undefined
+                ? tIsContainer
+                : tDestination === 'notes' && tProjectId && !tParentId && String(taskId).startsWith('proj_materials_')
+                ? 1
+                : 0;
+            let finalCreateParentId = tParentId || undefined;
+            let finalCreateProjectId = tProjectId || undefined;
+
+            // Совместимость со старыми мобильными клиентами: отдельную заметку с project_id укладываем внутрь контейнера проекта
+            if (tDestination === 'notes' && finalCreateProjectId && !finalCreateParentId && finalIsContainer === 0 && !tDeletedAt) {
+              const container = this.projectRepo.ensureContainerForProject(finalCreateProjectId);
+              if (container) {
+                finalCreateParentId = container.id;
+                finalCreateProjectId = undefined;
+              }
+            }
+
             // Новая задача с телефона
             this.taskRepo.create({
               id: taskId,
@@ -472,7 +494,7 @@ export class SyncRepository {
               notes: cleanNotes || undefined,
               destination: tDestination as any,
               status: tStatus || 'active',
-              project_id: tProjectId || undefined,
+              project_id: finalCreateProjectId,
               project_order: tProjectOrder,
               due_date: tDueDate || undefined,
               due_time: tDueTime || undefined,
@@ -483,8 +505,9 @@ export class SyncRepository {
               waiting_for: tWaitingFor || undefined,
               check_date: tCheckDate || undefined,
               is_pinned: tIsPinned,
+              is_container: finalIsContainer,
               position: tPosition !== undefined ? tPosition : 0,
-              parent_id: tParentId || undefined,
+              parent_id: finalCreateParentId,
               previous_destination: tPreviousDestination || undefined,
               reminder_offset: tReminderOffset !== undefined ? tReminderOffset : null,
             });
@@ -514,9 +537,11 @@ export class SyncRepository {
               (tDueDate !== null && tDueDate !== local.due_date)
             );
             const pinnedChanged = (t.is_pinned !== undefined || t.isPinned !== undefined) && tIsPinned !== local.is_pinned;
+            const containerChanged = hasIsContainerField && tIsContainer !== (local.is_container ? 1 : 0);
             const parentChanged = (t.parent_id !== undefined || t.parentId !== undefined) && tParentId !== local.parent_id;
+            const projectChanged = (t.project_id !== undefined || t.projectId !== undefined) && tProjectId !== local.project_id;
 
-            const hasClientDataChanges = reminderChanged || titleChanged || notesChanged || destinationChanged || statusChanged || datesChanged || pinnedChanged || parentChanged;
+            const hasClientDataChanges = reminderChanged || titleChanged || notesChanged || destinationChanged || statusChanged || datesChanged || pinnedChanged || containerChanged || parentChanged || projectChanged;
 
             // Версия клиента принимается, если:
             // 1. clientTs > localTs (клиент новее)
@@ -539,6 +564,7 @@ export class SyncRepository {
               if (finalParentId) {
                 finalIsPinned = 0;
               }
+              const finalIsContainer = hasIsContainerField ? tIsContainer! : (local.is_container ? 1 : 0);
 
               this.db.prepare(`
                 UPDATE tasks SET
@@ -557,6 +583,7 @@ export class SyncRepository {
                   waiting_for = @waiting_for,
                   check_date = @check_date,
                   is_pinned = @is_pinned,
+                  is_container = @is_container,
                   position = @position,
                   parent_id = @parent_id,
                   previous_destination = @previous_destination,
@@ -568,7 +595,7 @@ export class SyncRepository {
               `).run({
                 id: taskId,
                 title: tTitle || local.title,
-                notes: finalNotes,
+                notes: finalIsContainer ? null : finalNotes,
                 destination: tDestination || local.destination,
                 status: tStatus || local.status,
                 project_id: tProjectId !== undefined ? tProjectId : local.project_id,
@@ -582,6 +609,7 @@ export class SyncRepository {
                 waiting_for: tWaitingFor !== undefined ? tWaitingFor : local.waiting_for,
                 check_date: tCheckDate !== undefined ? tCheckDate : local.check_date,
                 is_pinned: finalIsPinned,
+                is_container: finalIsContainer,
                 position: tPosition !== undefined ? tPosition : (local.position ?? 0),
                 parent_id: finalParentId,
                 previous_destination: tPreviousDestination || local.previous_destination || null,

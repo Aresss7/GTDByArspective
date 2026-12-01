@@ -4,9 +4,10 @@ import { Task, Project } from '@shared/types';
 import { matchesSearch } from '@shared/searchEngine';
 import { useToast } from '../components/ToastNotification';
 import { Language, translations } from '../i18n/translations';
-import { ProjectDetailModal } from './ProjectDetailModal';
+import { ProjectDetailView } from './ProjectDetailView';
 import { CustomDatePicker } from '../components/CustomDatePicker';
 import { formatDateDDMMYYYY } from '@shared/dateUtils';
+import { getProjectSteps } from '../utils/projectMaterials';
 
 type DateFilterType = 'all' | 'today' | 'yesterday' | 'last7days' | 'custom';
 
@@ -23,6 +24,8 @@ interface CompletedViewProps {
   projects: Project[];
   onTaskUpdated: () => Promise<void>;
   language?: Language;
+  autoSaveNotesOnExit?: boolean;
+  resetSignal?: number;
 }
 
 export const CompletedView: React.FC<CompletedViewProps> = ({
@@ -30,11 +33,21 @@ export const CompletedView: React.FC<CompletedViewProps> = ({
   projects,
   onTaskUpdated,
   language = 'ru',
+  autoSaveNotesOnExit = true,
+  resetSignal = 0,
 }) => {
   const { showToast } = useToast();
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState<'tasks' | 'projects'>('tasks');
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+
+  const prevResetSignalRef = useRef(resetSignal);
+  useEffect(() => {
+    if (resetSignal !== prevResetSignalRef.current) {
+      prevResetSignalRef.current = resetSignal;
+      setSelectedProjectId(null);
+    }
+  }, [resetSignal]);
 
   // Фильтрация по дням
   const [dateFilter, setDateFilter] = useState<DateFilterType>('all');
@@ -165,6 +178,25 @@ export const CompletedView: React.FC<CompletedViewProps> = ({
       console.error(e);
     }
   };
+
+  const selectedProject = selectedProjectId
+    ? projects.find((p) => p.id === selectedProjectId && !p.deleted_at) || null
+    : null;
+
+  if (selectedProject) {
+    return (
+      <ProjectDetailView
+        projectId={selectedProject.id}
+        projects={projects}
+        tasks={tasks}
+        onBack={() => setSelectedProjectId(null)}
+        backLabel={isEn ? 'Completed Projects' : 'Завершённые проекты'}
+        onProjectUpdated={onTaskUpdated}
+        language={language}
+        autoSaveNotesOnExit={autoSaveNotesOnExit}
+      />
+    );
+  }
 
   return (
     <div className="space-y-6 w-full max-w-6xl mx-auto animate-fadeIn">
@@ -312,7 +344,7 @@ export const CompletedView: React.FC<CompletedViewProps> = ({
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {completedProjects.map((p) => {
-                const projectSteps = tasks.filter((t) => t.project_id === p.id);
+                const projectSteps = getProjectSteps(p.id, tasks);
                 const firstStep = projectSteps.find((t) => t.id === p.first_step_task_id);
 
                 return (
@@ -431,15 +463,6 @@ export const CompletedView: React.FC<CompletedViewProps> = ({
             </div>
           )}
         </div>
-      )}
-      {/* Модальное окно просмотра деталей завершённого проекта */}
-      {selectedProjectId && (
-        <ProjectDetailModal
-          projectId={selectedProjectId}
-          isOpen={Boolean(selectedProjectId)}
-          onClose={() => setSelectedProjectId(null)}
-          onProjectUpdated={onTaskUpdated}
-        />
       )}
     </div>
   );

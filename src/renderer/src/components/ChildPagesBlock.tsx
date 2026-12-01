@@ -9,6 +9,7 @@ export interface ChildPagesBlockProps {
   onCreatePage: () => void;
   onPageContextMenu: (e: React.MouseEvent, page: Task) => void;
   language?: Language;
+  compact?: boolean;
 }
 
 export const ChildPagesBlock: React.FC<ChildPagesBlockProps> = ({
@@ -17,11 +18,18 @@ export const ChildPagesBlock: React.FC<ChildPagesBlockProps> = ({
   onCreatePage,
   onPageContextMenu,
   language = 'ru',
+  compact = false,
 }) => {
   const t = translations[language] || translations.ru;
 
   return (
-    <div className="mt-8 pt-6 border-t border-zinc-200/80 dark:border-zinc-800/80 space-y-3">
+    <div
+      className={
+        compact
+          ? 'pt-2 border-t border-zinc-200/80 dark:border-zinc-800/80 space-y-2'
+          : 'mt-8 pt-6 border-t border-zinc-200/80 dark:border-zinc-800/80 space-y-3'
+      }
+    >
       {/* Block Header */}
       <div className="flex items-center justify-between px-1">
         <div className="flex items-center space-x-2 text-xs font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">

@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { Pin, X } from 'lucide-react';
 import { Language } from '../i18n/translations';
+import { ModalPortal } from './ModalPortal';
 
 interface PinLimitModalProps {
   isOpen: boolean;
@@ -32,10 +33,12 @@ export const PinLimitModal: React.FC<PinLimitModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div 
-      className="fixed inset-0 z-[110] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-fadeIn select-none"
-      onClick={onClose}
-    >
+    <ModalPortal>
+      <div
+        className="fixed inset-0 !m-0 z-[120] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-fadeIn select-none"
+        style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+        onClick={onClose}
+      >
       <div
         className="bg-white dark:bg-[#1f1f1f] text-zinc-900 dark:text-zinc-100 w-full max-w-sm rounded-3xl p-6 shadow-2xl border border-zinc-200 dark:border-zinc-800 flex flex-col items-center text-center space-y-4 relative transition-all"
         onClick={(e) => e.stopPropagation()}
@@ -78,5 +81,6 @@ export const PinLimitModal: React.FC<PinLimitModalProps> = ({
         </div>
       </div>
     </div>
+    </ModalPortal>
   );
 };

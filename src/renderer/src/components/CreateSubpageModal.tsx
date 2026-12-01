@@ -1,12 +1,15 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { FileText, X } from 'lucide-react';
 import { Language, translations } from '../i18n/translations';
+import { ModalPortal } from './ModalPortal';
 
 interface CreateSubpageModalProps {
   isOpen: boolean;
   onClose: () => void;
   onCreate: (title: string) => void;
   initialTitle?: string;
+  modalTitle?: string;
+  placeholder?: string;
   language?: Language;
 }
 
@@ -15,6 +18,8 @@ export const CreateSubpageModal: React.FC<CreateSubpageModalProps> = ({
   onClose,
   onCreate,
   initialTitle = '',
+  modalTitle,
+  placeholder,
   language = 'ru',
 }) => {
   const [title, setTitle] = useState('');
@@ -44,10 +49,12 @@ export const CreateSubpageModal: React.FC<CreateSubpageModalProps> = ({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fadeIn select-none"
-      onClick={onClose}
-    >
+    <ModalPortal>
+      <div
+        className="fixed inset-0 !m-0 z-[120] flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fadeIn select-none"
+        style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+        onClick={onClose}
+      >
       <div
         className="w-full max-w-md bg-white dark:bg-[#1f1f1f] border border-zinc-200 dark:border-zinc-800 rounded-3xl p-6 shadow-2xl space-y-4"
         onClick={(e) => e.stopPropagation()}
@@ -58,7 +65,7 @@ export const CreateSubpageModal: React.FC<CreateSubpageModalProps> = ({
               <FileText className="w-5 h-5" />
             </div>
             <h3 className="text-base font-bold text-zinc-900 dark:text-zinc-100">
-              {t.pagesCreateModalTitle}
+              {modalTitle || t.pagesCreateModalTitle}
             </h3>
           </div>
           <button
@@ -77,7 +84,7 @@ export const CreateSubpageModal: React.FC<CreateSubpageModalProps> = ({
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder={t.pagesCreateModalPlaceholder}
+              placeholder={placeholder || t.pagesCreateModalPlaceholder}
               className="w-full px-4 py-2.5 rounded-2xl bg-zinc-50 dark:bg-[#141414] border border-zinc-200 dark:border-zinc-800 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:border-zinc-400 dark:focus:border-zinc-600 transition-colors"
               autoFocus
             />
@@ -102,5 +109,6 @@ export const CreateSubpageModal: React.FC<CreateSubpageModalProps> = ({
         </form>
       </div>
     </div>
+    </ModalPortal>
   );
 };

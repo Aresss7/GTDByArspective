@@ -3,6 +3,7 @@ import { UserCheck, X, Calendar, Clock, AlertCircle } from 'lucide-react';
 import { Task } from '@shared/types';
 import { CustomDatePicker } from './CustomDatePicker';
 import { Language } from '../i18n/translations';
+import { ModalPortal } from './ModalPortal';
 
 interface DelegateTaskModalProps {
   task: Task | null;
@@ -83,10 +84,12 @@ export const DelegateTaskModal: React.FC<DelegateTaskModalProps> = ({
   };
 
   return (
-    <div 
-      className="fixed inset-0 z-[110] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-fadeIn select-none"
-      onClick={onClose}
-    >
+    <ModalPortal>
+      <div
+        className="fixed inset-0 !m-0 z-[120] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-fadeIn select-none"
+        style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+        onClick={onClose}
+      >
       <div
         className="bg-white dark:bg-[#1f1f1f] text-zinc-900 dark:text-zinc-100 w-full max-w-md rounded-3xl p-6 shadow-2xl border border-zinc-200 dark:border-zinc-800 space-y-4 relative transition-all"
         onClick={(e) => e.stopPropagation()}
@@ -204,5 +207,6 @@ export const DelegateTaskModal: React.FC<DelegateTaskModalProps> = ({
         </form>
       </div>
     </div>
+    </ModalPortal>
   );
 };

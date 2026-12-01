@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { FolderInput, FileText, ChevronRight, Check, X, Search, CornerDownRight } from 'lucide-react';
 import { Task } from '@shared/types';
 import { Language, translations } from '../i18n/translations';
+import { ModalPortal } from './ModalPortal';
 
 interface MovePageModalProps {
   page: Task;
@@ -9,6 +10,8 @@ interface MovePageModalProps {
   isOpen: boolean;
   onClose: () => void;
   onMove: (pageId: string, newParentId: string | null) => Promise<void>;
+  rootContainerId?: string | null;
+  rootContainerLabel?: string;
   language?: Language;
 }
 
@@ -18,6 +21,8 @@ export const MovePageModal: React.FC<MovePageModalProps> = ({
   isOpen,
   onClose,
   onMove,
+  rootContainerId = null,
+  rootContainerLabel,
   language = 'ru',
 }) => {
   const t = translations[language] || translations.ru;
@@ -125,13 +130,16 @@ export const MovePageModal: React.FC<MovePageModalProps> = ({
     );
   };
 
-  const rootPages = treeMap.get(null) || [];
+  const rootTargetId = rootContainerId || null;
+  const rootPages = treeMap.get(rootTargetId) || [];
 
   return (
-    <div
-      className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fadeIn select-none"
-      onClick={onClose}
-    >
+    <ModalPortal>
+      <div
+        className="fixed inset-0 !m-0 z-[120] flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fadeIn select-none"
+        style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+        onClick={onClose}
+      >
       <div
         className="w-full max-w-lg bg-white dark:bg-[#1f1f1f] border border-zinc-200 dark:border-zinc-800 rounded-3xl p-6 shadow-2xl space-y-4 max-h-[85vh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
@@ -177,23 +185,23 @@ export const MovePageModal: React.FC<MovePageModalProps> = ({
           {/* Top level destination */}
           <button
             type="button"
-            onClick={() => setSelectedParentId(null)}
+            onClick={() => setSelectedParentId(rootTargetId)}
             className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-left text-xs transition-colors cursor-pointer ${
-              selectedParentId === null
+              selectedParentId === rootTargetId
                 ? 'bg-zinc-200 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 font-bold border border-zinc-300 dark:border-zinc-700 shadow-2xs'
                 : 'hover:bg-zinc-100 dark:hover:bg-[#252525] text-zinc-700 dark:text-zinc-300 font-medium'
             }`}
           >
             <div className="flex items-center space-x-2">
               <span className="text-base">📁</span>
-              <span>{t.pagesTopLevel}</span>
-              {page.parent_id === null && (
+              <span>{rootContainerLabel || t.pagesTopLevel}</span>
+              {(page.parent_id || null) === rootTargetId && (
                 <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-zinc-300/80 dark:bg-zinc-700 text-zinc-800 dark:text-zinc-200 font-medium">
                   {t.pagesCurrentLocation}
                 </span>
               )}
             </div>
-            {selectedParentId === null && <Check className="w-4 h-4 text-zinc-900 dark:text-zinc-100 shrink-0" />}
+            {selectedParentId === rootTargetId && <Check className="w-4 h-4 text-zinc-900 dark:text-zinc-100 shrink-0" />}
           </button>
 
           <div className="pt-1 border-t border-zinc-100 dark:border-zinc-800/80">
@@ -221,5 +229,6 @@ export const MovePageModal: React.FC<MovePageModalProps> = ({
         </div>
       </div>
     </div>
+    </ModalPortal>
   );
 };

@@ -117,11 +117,11 @@ describe('Project & First Step GTD Workflow', () => {
     expect(firstStep?.title).toBe('Купить краску для стен');
     expect(firstStep?.project_id).toBe(project.id);
 
-    // 4. Проверяем, что в базе по-прежнему ровно 1 задача, а не 2!
-    const allTasks = taskRepo.getAll();
-    expect(allTasks.length).toBe(1);
-    expect(allTasks[0].id).toBe(task.id);
-    expect(allTasks[0].project_id).toBe(project.id);
+    // 4. Проверяем, что в базе по-прежнему ровно 1 задача-шаг, а не 2! (автосозданный контейнер материалов — отдельная сущность)
+    const allSteps = taskRepo.getAll().filter((t) => !t.is_container);
+    expect(allSteps.length).toBe(1);
+    expect(allSteps[0].id).toBe(task.id);
+    expect(allSteps[0].project_id).toBe(project.id);
   });
 
   it('should auto-save and update project approximate plan', () => {

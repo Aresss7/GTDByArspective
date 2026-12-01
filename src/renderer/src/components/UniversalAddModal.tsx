@@ -21,6 +21,7 @@ import { TaskReminderPicker } from './TaskReminderPicker';
 import { ProjectSelect } from './ProjectSelect';
 import { DefaultCaptureTabSetting } from '../views/SettingsView';
 import { Language } from '../i18n/translations';
+import { ModalPortal } from './ModalPortal';
 
 interface UniversalAddModalProps {
   isOpen: boolean;
@@ -430,10 +431,10 @@ export const UniversalAddModal: React.FC<UniversalAddModalProps> = ({
   const PageIcon = getPageTabIcon();
 
   return (
-    <>
+    <ModalPortal>
       {/* Всплывающее ненавязчивое уведомление при быстром сохранении */}
       {toastMessage && (
-        <div className="fixed top-8 left-1/2 -translate-x-1/2 z-[70] px-5 py-2.5 rounded-full bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 text-xs font-bold shadow-2xl flex items-center space-x-2 border border-zinc-700/50 dark:border-zinc-300">
+        <div className="fixed top-8 left-1/2 -translate-x-1/2 z-[140] px-5 py-2.5 rounded-full bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 text-xs font-bold shadow-2xl flex items-center space-x-2 border border-zinc-700/50 dark:border-zinc-300">
           <span>{toastMessage}</span>
           {toastCount > 1 && (
             <span className="bg-zinc-700 dark:bg-zinc-200 text-white dark:text-zinc-900 px-2 py-0.5 rounded-full text-[10px]">
@@ -445,7 +446,8 @@ export const UniversalAddModal: React.FC<UniversalAddModalProps> = ({
 
       {/* Оверлей и модальное окно: строгий монохром #191919 / #222222, без фиолетовых оттенков */}
       <div 
-        className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 select-none p-4"
+        className="fixed inset-0 !m-0 z-[110] flex items-center justify-center bg-black/60 select-none p-4"
+        style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
         onClick={handleRequestClose}
       >
         <div
@@ -893,7 +895,8 @@ export const UniversalAddModal: React.FC<UniversalAddModalProps> = ({
       {/* Модальное окно подтверждения сброса несохранённого текста */}
       {isDiscardConfirmOpen && (
         <div 
-          className="fixed inset-0 z-[120] flex items-center justify-center bg-black/60 backdrop-blur-xs select-none p-4"
+          className="fixed inset-0 !m-0 z-[130] flex items-center justify-center bg-black/60 backdrop-blur-xs select-none p-4"
+          style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
           onClick={() => setIsDiscardConfirmOpen(false)}
         >
           <div 
@@ -936,6 +939,6 @@ export const UniversalAddModal: React.FC<UniversalAddModalProps> = ({
           </div>
         </div>
       )}
-    </>
+    </ModalPortal>
   );
 };

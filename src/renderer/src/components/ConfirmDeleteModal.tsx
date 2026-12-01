@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { Trash2, X, AlertTriangle } from 'lucide-react';
 import { Language } from '../i18n/translations';
+import { ModalPortal } from './ModalPortal';
 
 interface ConfirmDeleteModalProps {
   isOpen: boolean;
@@ -41,10 +42,12 @@ export const ConfirmDeleteModal: React.FC<ConfirmDeleteModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div 
-      className="fixed inset-0 z-[110] flex items-center justify-center bg-black/60 backdrop-blur-xs animate-fadeIn select-none p-4"
-      onClick={onClose}
-    >
+    <ModalPortal>
+      <div
+        className="fixed inset-0 !m-0 z-[120] flex items-center justify-center bg-black/60 backdrop-blur-xs animate-fadeIn select-none p-4"
+        style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+        onClick={onClose}
+      >
       <div 
         className="bg-white dark:bg-[#222222] text-zinc-900 dark:text-zinc-100 rounded-3xl shadow-2xl w-full max-w-md p-6 border border-zinc-200 dark:border-zinc-700 space-y-4"
         onClick={(e) => e.stopPropagation()}
@@ -104,5 +107,6 @@ export const ConfirmDeleteModal: React.FC<ConfirmDeleteModalProps> = ({
         </div>
       </div>
     </div>
+    </ModalPortal>
   );
 };

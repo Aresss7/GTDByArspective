@@ -68,9 +68,9 @@ interface SettingsViewProps {
   isDownloadingUpdate?: boolean;
   updateDownloadPercent?: number;
   downloadedFilePath?: string | null;
-  onCheckUpdate?: (isManual?: boolean) => Promise<void>;
+  onCheckUpdate?: (isManual?: boolean) => Promise<unknown>;
   onStartDownloadUpdate?: () => Promise<void>;
-  onInstallUpdate?: () => Promise<void>;
+  onInstallUpdate?: () => void | Promise<void>;
   targetSection?: string | null;
   onClearTargetSection?: () => void;
 }
@@ -226,16 +226,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   // Проверка и скачивание обновлений (поддерживает как сквозное управление из App, так и автономное)
   const isControlledUpdates = externalUpdateInfo !== undefined;
-  const [internalUpdateInfo, setInternalUpdateInfo] = useState<{
-    checked: boolean;
-    hasUpdate: boolean;
-    currentVersion: string;
-    latestVersion?: string;
-    releaseName?: string;
-    releaseUrl?: string;
-    downloadUrl?: string;
-    fileName?: string;
-  } | null>(null);
+  const [internalUpdateInfo, setInternalUpdateInfo] = useState<UpdateInfoState | null>(null);
 
   const currentUpdateInfo = isControlledUpdates ? externalUpdateInfo : internalUpdateInfo;
   const isChecking = externalCheckingUpdate !== undefined ? externalCheckingUpdate : internalChecking;
@@ -274,9 +265,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         releaseUrl: res.releaseUrl,
         downloadUrl: res.downloadUrl,
         fileName: res.fileName,
+        error: res.error,
       });
 
-      if (isManual) {
+      if (res.error) {
+        if (isManual) {
+          showToast(
+            isEn ? `Failed to check for updates: ${res.error}` : `Не удалось проверить обновления: ${res.error}`,
+            'error'
+          );
+        }
+      } else if (isManual) {
         if (res.hasUpdate) {
           showToast(
             isEn 
@@ -1132,6 +1131,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     </div>
                   )}
                 </div>
+              </div>
+            ) : currentUpdateInfo.error ? (
+              <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 flex items-center space-x-2.5 text-xs text-rose-800 dark:text-rose-300">
+                <AlertCircle className="w-4 h-4 text-rose-500 shrink-0" />
+                <span>{t.updatesCheckError}: {currentUpdateInfo.error}</span>
               </div>
             ) : (
               <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 flex items-center space-x-2.5 text-xs text-emerald-800 dark:text-emerald-300">

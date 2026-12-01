@@ -237,6 +237,82 @@ export const migrations: Migration[] = [
       db.exec("UPDATE tasks SET is_pinned = 0 WHERE parent_id IS NOT NULL AND parent_id != '';");
     },
   },
+  {
+    id: 11,
+    name: '011_project_material_containers',
+    up: (db: Database.Database) => {
+      const taskCols = db.pragma('table_info(tasks)') as Array<{ name: string }>;
+      if (!taskCols.some((col) => col.name === 'is_container')) {
+        db.exec('ALTER TABLE tasks ADD COLUMN is_container INTEGER DEFAULT 0;');
+      }
+
+      const now = new Date().toISOString();
+      const projects = db.prepare('SELECT id, title FROM projects').all() as Array<{
+        id: string;
+        title: string;
+      }>;
+
+      for (const proj of projects) {
+        // Проверяем, есть ли у проекта существующие заметки-материалы или уже созданный контейнер
+        const existingContainer = db
+          .prepare(
+            "SELECT id FROM tasks WHERE project_id = ? AND destination = 'notes' AND COALESCE(is_container, 0) = 1 AND deleted_at IS NULL LIMIT 1"
+          )
+          .get(proj.id) as { id: string } | undefined;
+
+        const legacyProjectNotes = db
+          .prepare(
+            "SELECT id, parent_id FROM tasks WHERE project_id = ? AND destination = 'notes' AND COALESCE(is_container, 0) = 0 AND deleted_at IS NULL"
+          )
+          .all(proj.id) as Array<{ id: string; parent_id: string | null }>;
+
+        // Если у проекта нет ни контейнера, ни legacy-материалов — не создаём пустой контейнер заранее
+        if (!existingContainer && legacyProjectNotes.length === 0) {
+          continue;
+        }
+
+        let containerId: string;
+        if (existingContainer) {
+          containerId = existingContainer.id;
+        } else {
+          const deterministicId = `proj_materials_${proj.id}`;
+          const collision = db.prepare('SELECT id FROM tasks WHERE id = ?').get(deterministicId) as
+            | { id: string }
+            | undefined;
+          containerId = collision
+            ? `proj_materials_${proj.id}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
+            : deterministicId;
+
+          const containerTitle = `${proj.title} — Материалы`;
+          db.prepare(
+            `INSERT INTO tasks (
+              id, title, notes, destination, status, project_id, project_order,
+              is_pinned, is_container, position, parent_id, created_at, updated_at
+            ) VALUES (?, ?, NULL, 'notes', 'active', ?, 0, 0, 1, 0, NULL, ?, ?)`
+          ).run(containerId, containerTitle, proj.id, now, now);
+        }
+
+        // Переносим ранее созданные отдельные заметки проекта внутрь корневого контейнера с сохранением вложенности
+        if (legacyProjectNotes.length > 0) {
+          const legacyIds = new Set(legacyProjectNotes.map((n) => n.id));
+          const moveRootStmt = db.prepare(
+            'UPDATE tasks SET parent_id = ?, project_id = NULL, is_pinned = 0, is_container = 0, updated_at = ? WHERE id = ?'
+          );
+          const moveChildStmt = db.prepare(
+            'UPDATE tasks SET project_id = NULL, is_pinned = 0, is_container = 0, updated_at = ? WHERE id = ?'
+          );
+
+          for (const legacy of legacyProjectNotes) {
+            if (!legacy.parent_id || !legacyIds.has(legacy.parent_id)) {
+              moveRootStmt.run(containerId, now, legacy.id);
+            } else {
+              moveChildStmt.run(now, legacy.id);
+            }
+          }
+        }
+      }
+    },
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

@@ -1,12 +1,17 @@
-import React, { useState, useMemo, useRef } from 'react';
-import { FolderKanban, Search, Pin, GripVertical } from 'lucide-react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
+import { FolderKanban, Search, Pin, GripVertical, FileText } from 'lucide-react';
 import { Project, Task } from '@shared/types';
 import { matchesSearch } from '@shared/searchEngine';
-import { ProjectDetailModal } from './ProjectDetailModal';
+import { ProjectDetailView } from './ProjectDetailView';
 import { ProjectContextMenu } from '../components/ProjectContextMenu';
 import { ConfirmDeleteModal } from '../components/ConfirmDeleteModal';
 import { useToast } from '../components/ToastNotification';
 import { Language, translations } from '../i18n/translations';
+import {
+  getProjectSteps,
+  getProjectMaterialContainer,
+  getContainerPagesCount,
+} from '../utils/projectMaterials';
 
 interface ProjectsViewProps {
   projects: Project[];
@@ -16,6 +21,8 @@ interface ProjectsViewProps {
   onProcessTask?: (task: Task) => void;
   searchQuery?: string;
   language?: Language;
+  autoSaveNotesOnExit?: boolean;
+  resetSignal?: number;
 }
 
 export const ProjectsView: React.FC<ProjectsViewProps> = ({
@@ -26,9 +33,19 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   onProcessTask,
   searchQuery = '',
   language = 'ru',
+  autoSaveNotesOnExit = true,
+  resetSignal = 0,
 }) => {
   const [localSearch, setLocalSearch] = useState(searchQuery);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+
+  const prevResetSignalRef = useRef(resetSignal);
+  useEffect(() => {
+    if (resetSignal !== prevResetSignalRef.current) {
+      prevResetSignalRef.current = resetSignal;
+      setSelectedProjectId(null);
+    }
+  }, [resetSignal]);
 
   const t = translations[language] || translations.ru;
   const isEn = language === 'en';
@@ -58,9 +75,9 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
       if (posA !== null && posB !== null) {
         if (posA !== posB) return posA - posB;
       } else if (posA !== null && posB === null) {
-        return -1;
-      } else if (posA === null && posB !== null) {
         return 1;
+      } else if (posA === null && posB !== null) {
+        return -1;
       }
       return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
     });
@@ -155,7 +172,28 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
     }
   };
 
+  const selectedProject = selectedProjectId
+    ? projects.find((p) => p.id === selectedProjectId && !p.deleted_at) || null
+    : null;
+
+  if (selectedProject) {
+    return (
+      <ProjectDetailView
+        projectId={selectedProject.id}
+        projects={projects}
+        tasks={tasks}
+        onBack={() => setSelectedProjectId(null)}
+        backLabel={t.navProjects}
+        onProjectUpdated={onRefreshData}
+        onProcessStep={onProcessTask}
+        language={language}
+        autoSaveNotesOnExit={autoSaveNotesOnExit}
+      />
+    );
+  }
+
   return (
+    <>
     <div className="space-y-6 w-full max-w-6xl mx-auto">
       {/* Панель поиска */}
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -188,9 +226,11 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {sortedProjects.map((project, idx) => {
             const isPinned = Boolean(project.is_pinned);
-            const projectSteps = tasks.filter(
-              (t) => t.project_id === project.id && !t.deleted_at && t.destination !== 'trash'
-            );
+            const projectSteps = getProjectSteps(project.id, tasks);
+            const materialContainer = getProjectMaterialContainer(project.id, tasks);
+            const materialsCount = materialContainer
+              ? getContainerPagesCount(materialContainer.id, tasks)
+              : 0;
             const completedCount = projectSteps.filter((t) => t.status === 'completed').length;
             const progressPercent =
               projectSteps.length > 0 ? Math.round((completedCount / projectSteps.length) * 100) : 0;
@@ -307,13 +347,24 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                   )}
                 </div>
 
-                {/* Прогресс шагов */}
+                {/* Прогресс шагов и материалы */}
                 <div className="pt-3 border-t border-zinc-100 dark:border-zinc-800">
                   <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400 mb-1.5 font-semibold">
                     <span>{isEn ? 'Completed:' : 'Выполнено:'}</span>
-                    <span>
-                      {completedCount} / {projectSteps.length} ({progressPercent}%)
-                    </span>
+                    <div className="flex items-center space-x-2.5">
+                      {materialsCount > 0 && (
+                        <span
+                          className="inline-flex items-center space-x-1 text-[11px] text-zinc-500 dark:text-zinc-400"
+                          title={isEn ? 'Material pages' : 'Страниц материалов'}
+                        >
+                          <FileText className="w-3 h-3" />
+                          <span>{materialsCount}</span>
+                        </span>
+                      )}
+                      <span>
+                        {completedCount} / {projectSteps.length} ({progressPercent}%)
+                      </span>
+                    </div>
                   </div>
                   <div className="w-full bg-zinc-100 dark:bg-[#191919] h-2 rounded-full overflow-hidden">
                     <div
@@ -329,19 +380,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
           })}
         </div>
       )}
-
-      {/* Модальное окно карточки проекта */}
-      <ProjectDetailModal
-        projectId={selectedProjectId}
-        isOpen={Boolean(selectedProjectId)}
-        onClose={() => setSelectedProjectId(null)}
-        onProjectUpdated={onRefreshData}
-        onProcessStep={(step) => {
-          setSelectedProjectId(null);
-          onProcessTask?.(step);
-        }}
-        language={language}
-      />
+    </div>
 
       {/* ПКМ меню для проектов */}
       <ProjectContextMenu
@@ -364,6 +403,6 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
         onConfirm={handleConfirmDelete}
         language={language}
       />
-    </div>
+    </>
   );
 };

@@ -1,11 +1,13 @@
 import { ipcMain } from 'electron';
 import { ProjectRepository } from '../../storage/repositories/projectRepository';
+import { TaskRepository } from '../../storage/repositories/taskRepository';
 import { getDatabase } from '../../storage/database';
 import { ProjectStatus, Project } from '../../shared/types';
 import { SyncServer } from '../sync/syncServer';
 
 export function registerProjectsIpc(): void {
   const getRepo = () => new ProjectRepository(getDatabase());
+  const getTaskRepo = () => new TaskRepository(getDatabase());
 
   ipcMain.handle('projects:getAll', async (_, status?: ProjectStatus) => {
     return getRepo().getAll(status);
@@ -47,6 +49,18 @@ export function registerProjectsIpc(): void {
 
   ipcMain.handle('projects:delete', async (_, id: string, permanent?: boolean) => {
     const res = getRepo().delete(id, permanent);
+    SyncServer.getInstance().broadcastChange();
+    return res;
+  });
+
+  ipcMain.handle('projects:ensureContainer', async (_, projectId: string) => {
+    const res = getRepo().ensureContainerForProject(projectId);
+    SyncServer.getInstance().broadcastChange();
+    return res;
+  });
+
+  ipcMain.handle('projects:detachContainer', async (_, containerId: string, unlinkedTitle?: string) => {
+    const res = getTaskRepo().detachContainer(containerId, unlinkedTitle);
     SyncServer.getInstance().broadcastChange();
     return res;
   });

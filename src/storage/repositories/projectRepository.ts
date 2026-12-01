@@ -32,6 +32,35 @@ export class ProjectRepository {
     return this.getById(id);
   }
 
+  /**
+   * Гарантирует наличие одного корневого контейнера «Материалы» для проекта.
+   * Если контейнер ещё не отвязан — возвращает существующий, иначе создаёт новый.
+   */
+  ensureContainerForProject(projectId: string): Task | null {
+    const project = this.getById(projectId);
+    if (!project) return null;
+
+    const existing = this.taskRepo.getContainerByProjectId(projectId);
+    if (existing) return existing;
+
+    const deterministicId = `proj_materials_${projectId}`;
+    const existingRow = this.taskRepo.getById(deterministicId);
+    const containerId = existingRow
+      ? `proj_materials_${projectId}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
+      : deterministicId;
+
+    return this.taskRepo.create({
+      id: containerId,
+      title: `${project.title} — Материалы`,
+      destination: 'notes',
+      status: 'active',
+      project_id: projectId,
+      is_pinned: 0,
+      is_container: 1,
+      parent_id: null,
+    });
+  }
+
   getById(id: string): Project | null {
     const stmt = this.db.prepare('SELECT * FROM projects WHERE id = ?');
     const row = stmt.get(id);
@@ -239,12 +268,29 @@ export class ProjectRepository {
       completed_at: updated.completed_at || null,
     });
 
+    // Синхронизируем название привязанного контейнера материалов при переименовании проекта
+    if (updates.title && updates.title !== existing.title) {
+      const container = this.taskRepo.getContainerByProjectId(id);
+      if (container) {
+        this.taskRepo.update(container.id, { title: `${updated.title} — Материалы` });
+      }
+    }
+
     return updated;
   }
 
   delete(id: string, permanent: boolean = false): boolean {
     const now = new Date().toISOString();
     if (permanent) {
+      // Фиксируем updated_at у привязанного контейнера до ON DELETE SET NULL, чтобы изменения корректно синхронизировались
+      try {
+        this.db
+          .prepare(
+            "UPDATE tasks SET updated_at = ? WHERE project_id = ? AND destination = 'notes' AND COALESCE(is_container, 0) = 1"
+          )
+          .run(now, id);
+      } catch {}
+
       const stmt = this.db.prepare('DELETE FROM projects WHERE id = ?');
       const res = stmt.run(id);
       if (res.changes > 0) {

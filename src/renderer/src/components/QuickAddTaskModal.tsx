@@ -4,6 +4,7 @@ import { TaskDestination, Task, Project } from '@shared/types';
 import { CustomDatePicker } from './CustomDatePicker';
 import { CustomTimePicker } from './CustomTimePicker';
 import { TaskReminderPicker } from './TaskReminderPicker';
+import { ModalPortal } from './ModalPortal';
 
 interface QuickAddTaskModalProps {
   isOpen: boolean;
@@ -114,7 +115,11 @@ export const QuickAddTaskModal: React.FC<QuickAddTaskModalProps> = ({
   ];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs animate-fadeIn select-none p-4">
+    <ModalPortal>
+      <div
+        className="fixed inset-0 !m-0 z-[110] flex items-center justify-center bg-black/60 backdrop-blur-xs animate-fadeIn select-none p-4"
+        style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+      >
       <div 
         className="bg-white dark:bg-[#191919] text-zinc-900 dark:text-zinc-100 rounded-3xl shadow-2xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden border border-zinc-200 dark:border-zinc-800"
         onClick={(e) => e.stopPropagation()}
@@ -328,5 +333,6 @@ export const QuickAddTaskModal: React.FC<QuickAddTaskModalProps> = ({
         </form>
       </div>
     </div>
+    </ModalPortal>
   );
 };

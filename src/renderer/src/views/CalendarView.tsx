@@ -13,6 +13,7 @@ import {
 import { Task, Project } from '@shared/types';
 import { matchesSearch } from '@shared/searchEngine';
 import { formatDateDDMMYYYY } from '@shared/dateUtils';
+import { ModalPortal } from '../components/ModalPortal';
 import { CustomDatePicker } from '../components/CustomDatePicker';
 import { CustomTimePicker } from '../components/CustomTimePicker';
 import { Checkbox } from '../components/Checkbox';
@@ -709,6 +710,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   };
 
   return (
+    <>
     <div className="space-y-6 w-full max-w-6xl mx-auto">
       {/* Панель поиска */}
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1015,10 +1017,15 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           )}
         </>
       )}
+    </div>
 
       {/* Модальное окно переноса даты задачи */}
       {rescheduleTask && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm animate-fadeIn">
+        <ModalPortal>
+          <div
+            className="fixed inset-0 !m-0 z-[120] flex items-center justify-center bg-black/50 backdrop-blur-sm animate-fadeIn p-4"
+            style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+          >
           <div
             onKeyDown={(e) => {
               if ((e.ctrlKey || e.metaKey) && (e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter')) {
@@ -1074,6 +1081,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             </div>
           </div>
         </div>
+        </ModalPortal>
       )}
 
       {/* Контекстное меню дня календаря */}
@@ -1091,6 +1099,6 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           language={language}
         />
       )}
-    </div>
+    </>
   );
 };

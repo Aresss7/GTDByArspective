@@ -829,11 +829,11 @@ export const VisualEditor = forwardRef<VisualEditorRef, VisualEditorProps>(({
   };
 
   return (
-    <div className={`relative w-full ${isFullscreen ? 'h-full flex-1 flex flex-col min-h-0' : ''}`}>
+    <div className={`relative w-full ${isFullscreen ? 'flex-1 flex flex-col min-h-0 gap-3' : ''}`}>
       <div 
         onContextMenu={handleContextMenu}
         className={`relative w-full rounded-2xl bg-zinc-50 dark:bg-[#191919] border border-zinc-200 dark:border-zinc-800 transition-colors focus-within:border-zinc-400 dark:focus-within:border-zinc-600 ${
-          isFullscreen ? 'flex-1 h-full min-h-0 overflow-y-auto' : ''
+          isFullscreen ? 'flex-1 min-h-[60%] overflow-y-auto' : ''
         }`}
       >
         <DragHandle editor={editor} className="gtd-drag-handle">
@@ -847,32 +847,48 @@ export const VisualEditor = forwardRef<VisualEditorRef, VisualEditorProps>(({
         <EditorContent editor={editor} className={isFullscreen ? 'min-h-full' : ''} />
       </div>
 
-      {/* Embedded Link Previews for discovered links */}
-      {discoveredUrls.length > 0 && (
-        <div className="mt-4 pt-4 border-t border-zinc-200 dark:border-zinc-800 space-y-2">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-            {isEn ? `Link Previews (${discoveredUrls.length})` : `Предпросмотр ссылок (${discoveredUrls.length})`}
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {discoveredUrls.map((url) => (
-              <LinkPreviewCard
-                key={url}
-                url={url}
-              />
-            ))}
-          </div>
-        </div>
-      )}
+      {/* Embedded Link Previews & Child Pages Block (в полноэкранном режиме ограничены по высоте и не сжимают редактор) */}
+      {(discoveredUrls.length > 0 || (childPages && childPages.length > 0)) && (
+        <div
+          className={
+            isFullscreen
+              ? 'shrink-0 max-h-[32%] overflow-y-auto pt-3 border-t border-zinc-200 dark:border-zinc-800 space-y-3'
+              : ''
+          }
+        >
+          {discoveredUrls.length > 0 && (
+            <div
+              className={
+                isFullscreen
+                  ? 'space-y-2'
+                  : 'mt-4 pt-4 border-t border-zinc-200 dark:border-zinc-800 space-y-2'
+              }
+            >
+              <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                {isEn ? `Link Previews (${discoveredUrls.length})` : `Предпросмотр ссылок (${discoveredUrls.length})`}
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {discoveredUrls.map((url) => (
+                  <LinkPreviewCard
+                    key={url}
+                    url={url}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
 
-      {/* Child Pages Block directly below discoveredUrls link previews */}
-      {childPages && childPages.length > 0 && (
-        <ChildPagesBlock
-          pages={childPages}
-          onOpenPage={(id) => onOpenPage?.(id)}
-          onCreatePage={() => onCreateChildPage?.()}
-          onPageContextMenu={(e, p) => onPageContextMenu?.(e, p)}
-          language={language}
-        />
+          {childPages && childPages.length > 0 && (
+            <ChildPagesBlock
+              pages={childPages}
+              onOpenPage={(id) => onOpenPage?.(id)}
+              onCreatePage={() => onCreateChildPage?.()}
+              onPageContextMenu={(e, p) => onPageContextMenu?.(e, p)}
+              language={language}
+              compact={isFullscreen}
+            />
+          )}
+        </div>
       )}
 
       {/* Right-click Context Menu */}
