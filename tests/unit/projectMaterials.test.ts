@@ -550,6 +550,7 @@ describe('Project Materials Container Architecture', () => {
     expect(notesHtml).toContain('text-[#191919] dark:text-white');
     expect(notesHtml).toContain('Активный');
     expect(notesHtml).not.toContain('Активный проект');
+    expect(notesHtml).not.toContain('>Открыть<');
     expect(notesHtml).not.toContain('violet');
 
     // 5. NoteEditorPage для вложенной страницы внутри контейнера (хлебные крошки останавливаются перед контейнером)

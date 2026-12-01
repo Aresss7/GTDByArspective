@@ -813,9 +813,6 @@ export const NotesView: React.FC<NotesViewProps> = ({
                       )}
                     </div>
                     <div className="flex items-center space-x-1 shrink-0">
-                      <span className="text-[10px] text-zinc-400 opacity-0 group-hover:opacity-100 transition-opacity font-medium mr-1">
-                        {isEn ? 'Open' : 'Открыть'}
-                      </span>
                       {isContainer ? (
                         <div className="flex items-center space-x-1">
                           {containerState && containerState !== 'active' && (
