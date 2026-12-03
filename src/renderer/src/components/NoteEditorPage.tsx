@@ -28,6 +28,7 @@ import { PageContextMenu } from './PageContextMenu';
 import { MarkdownNoteEditor, MarkdownNoteEditorRef } from './MarkdownEditor';
 import { Language, translations } from '../i18n/translations';
 import { getNoteSubtreeIds } from '../utils/projectMaterials';
+import { buildNoteSaveUpdates } from '../utils/noteSorting';
 import { useToast } from './ToastNotification';
 
 export interface BreadcrumbRootItem {
@@ -163,11 +164,7 @@ export const NoteEditorPage: React.FC<NoteEditorPageProps> = ({
       ) {
         if (window.gtdApi) {
           window.gtdApi
-            .updateTask(curNote.id, {
-              title: curTitle.trim(),
-              notes: curContent.trim() || undefined,
-              position: 0,
-            })
+            .updateTask(curNote.id, buildNoteSaveUpdates(curNote, curTitle, curContent))
             .catch(console.error);
         }
       }
@@ -269,11 +266,7 @@ export const NoteEditorPage: React.FC<NoteEditorPageProps> = ({
     lastSavedAtRef.current = now;
     setIsSaving(true);
     try {
-      await window.gtdApi.updateTask(note.id, {
-        title: draftTitle.trim(),
-        notes: contentToSave.trim() || undefined,
-        position: 0,
-      });
+      await window.gtdApi.updateTask(note.id, buildNoteSaveUpdates(note, draftTitle, contentToSave));
       setSavedSnapshot({
         title: draftTitle.trim(),
         content: contentToSave.trim(),
@@ -308,11 +301,7 @@ export const NoteEditorPage: React.FC<NoteEditorPageProps> = ({
 
     if (shouldSave && window.gtdApi) {
       try {
-        await window.gtdApi.updateTask(note.id, {
-          title: titleToSave,
-          notes: contentToSave.trim() || undefined,
-          position: 0,
-        });
+        await window.gtdApi.updateTask(note.id, buildNoteSaveUpdates(note, titleToSave, contentToSave));
         showToast(isEn ? 'Note saved' : 'Заметка сохранена', 'success');
         await onTaskUpdated();
       } catch (e) {
@@ -360,11 +349,7 @@ export const NoteEditorPage: React.FC<NoteEditorPageProps> = ({
       (draftTitle.trim() !== note.title || contentToSave !== (note.notes || ''))
     ) {
       if (window.gtdApi) {
-        await window.gtdApi.updateTask(note.id, {
-          title: draftTitle.trim(),
-          notes: contentToSave.trim() || undefined,
-          position: 0,
-        });
+        await window.gtdApi.updateTask(note.id, buildNoteSaveUpdates(note, draftTitle, contentToSave));
         await onTaskUpdated();
       }
     }
@@ -973,7 +958,11 @@ export const NoteEditorPage: React.FC<NoteEditorPageProps> = ({
 
         {/* Панель поиска внутри заметки (Ctrl+F) */}
         {inNoteSearchOpen && (
-          <div className="fixed top-12 right-6 sm:right-10 z-40 p-3 rounded-2xl bg-white/95 dark:bg-[#242426]/95 backdrop-blur-md border border-zinc-200/90 dark:border-zinc-700/90 shadow-2xl animate-fadeIn flex items-center justify-between gap-3 max-w-sm sm:max-w-md w-[calc(100%-3rem)] sm:w-auto">
+          <ModalPortal>
+            <div
+              className="fixed top-16 right-6 sm:right-10 z-[60] p-3 rounded-2xl bg-white/95 dark:bg-[#242426]/95 backdrop-blur-md border border-zinc-200/90 dark:border-zinc-700/90 shadow-2xl animate-fadeIn flex items-center justify-between gap-3 max-w-sm sm:max-w-md w-[calc(100%-3rem)] sm:w-auto"
+              style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+            >
             <div className="flex items-center space-x-2.5 flex-1 max-w-md">
               <Search className="w-4 h-4 text-zinc-400 shrink-0" />
               <input
@@ -1040,13 +1029,14 @@ export const NoteEditorPage: React.FC<NoteEditorPageProps> = ({
               </button>
             </div>
           </div>
+          </ModalPortal>
         )}
 
         {/* Рабочая область заметки */}
         <div
           className={`transition-all duration-300 ease-in-out ${
             isFullscreen
-              ? 'fixed top-14 bottom-0 left-64 right-0 z-[45] bg-white dark:bg-[#191919] p-6 md:p-8 flex flex-col overflow-hidden animate-fadeIn'
+              ? 'fixed top-14 bottom-0 left-64 right-0 z-[45] bg-white dark:bg-[#191919] p-6 md:p-8 overflow-y-auto animate-fadeIn'
               : 'bg-white dark:bg-[#1f1f1f] border border-zinc-200 dark:border-zinc-800 rounded-3xl p-6 md:p-8 shadow-sm space-y-4'
           }`}
         >
@@ -1074,7 +1064,7 @@ export const NoteEditorPage: React.FC<NoteEditorPageProps> = ({
             </div>
           )}
 
-          <div className={isFullscreen ? 'flex-1 flex flex-col min-h-0' : 'space-y-1.5 pt-1'}>
+          <div className={isFullscreen ? 'w-full' : 'space-y-1.5 pt-1'}>
             <MarkdownNoteEditor
               key={note.id}
               ref={editorRef}

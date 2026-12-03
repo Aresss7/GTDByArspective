@@ -234,14 +234,14 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  // Первоначальная загрузка данных и проверка активной сессии
+  // Первоначальная загрузка данных и очистка незавершённой авто-сессии, чтобы приложение не открывалось с мастера разбора
   useEffect(() => {
     refreshData().then(async () => {
       if (window.gtdApi) {
         try {
           const session = await window.gtdApi.getActiveSession();
           if (session && session.status === 'in_progress') {
-            setIsProcessingOpen(true);
+            await window.gtdApi.pauseSession(session.id);
           }
         } catch (e) {
           console.warn('Session check failed:', e);

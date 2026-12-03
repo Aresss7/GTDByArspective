@@ -21,6 +21,7 @@ import { GTDStateMachine } from '@domain/gtd/stateMachine';
 import { GTDAnswer } from '@domain/gtd/types';
 import { CustomDatePicker } from '../../components/CustomDatePicker';
 import { CustomTimePicker } from '../../components/CustomTimePicker';
+import { TaskReminderPicker } from '../../components/TaskReminderPicker';
 import { SelectProjectModal } from '../../components/SelectProjectModal';
 import { Language } from '../../i18n/translations';
 import { ModalPortal } from '../../components/ModalPortal';
@@ -67,6 +68,7 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
 
   const [scheduledDate, setScheduledDate] = useState('');
   const [scheduledTime, setScheduledTime] = useState('');
+  const [reminderOffset, setReminderOffset] = useState<number | null>(null);
 
   // Состояния для формы создания проекта непосредственно внутри мастера
   const [projectTitleDraft, setProjectTitleDraft] = useState('');
@@ -98,6 +100,7 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
     isInitializedRef.current = true;
 
     const initWizard = async () => {
+      setReminderOffset(null);
       // Если передан конкретный initialTask (по выбору пользователя или первый шаг проекта)
       if (initialTask) {
         setCurrentTask(initialTask);
@@ -276,6 +279,7 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
           await window.gtdApi.updateTask(currentTask.id, result.taskUpdates);
           if (sessionId) {
             await window.gtdApi.completeSession(sessionId);
+            setSessionId(null);
           }
         } else {
           Object.assign(currentTask, result.taskUpdates);
@@ -290,6 +294,7 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
         setCheckDate('');
         setScheduledDate('');
         setScheduledTime('');
+        setReminderOffset(null);
 
         // Если это была обработка выбранной задачи или 1-го шага проекта
         if (initialTask && currentTask.id === initialTask.id) {
@@ -343,6 +348,17 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
     await handleStepAnswer('SELECT_PROJECT', { projectId: project.id });
   };
 
+  const clearActiveSession = async () => {
+    if (window.gtdApi && sessionId) {
+      try {
+        await window.gtdApi.completeSession(sessionId);
+      } catch (e) {
+        console.warn(e);
+      }
+      setSessionId(null);
+    }
+  };
+
   const handleSkipCurrentTask = async () => {
     if (!currentTask) return;
     const nextSkipped = [...skippedTaskIds, currentTask.id];
@@ -355,6 +371,9 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
     setCheckDate('');
     setScheduledDate('');
     setScheduledTime('');
+    setReminderOffset(null);
+
+    await clearActiveSession();
 
     const remaining = inboxTasks.filter((t) => t.id !== currentTask.id && !nextSkipped.includes(t.id));
     if (remaining.length > 0) {
@@ -374,6 +393,11 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
     } else {
       setCurrentTask(null);
     }
+  };
+
+  const handleCloseCompleted = async () => {
+    await clearActiveSession();
+    onClose();
   };
 
   const handleStepBack = async () => {
@@ -504,26 +528,32 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
         {/* Центральное рабочее тело */}
         {!currentTask ? (
           // Экран успешного завершения разбора (верхняя панель скрыта)
-          <div className="flex-1 flex flex-col items-center justify-center text-center p-8 relative">
+          <div className="flex-1 flex flex-col items-center justify-center text-center px-8 py-10 relative">
             <button
-              onClick={onClose}
-              className="absolute top-0 right-0 p-2 rounded-full text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+              onClick={handleCloseCompleted}
+              className="absolute top-4 right-5 p-2 rounded-full text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
               title={isEn ? 'Close' : 'Закрыть'}
             >
               <X className="w-5 h-5" />
             </button>
-            <div className="w-16 h-16 rounded-3xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mb-4 shadow-sm">
+            <div className="w-16 h-16 rounded-3xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mb-5 shadow-sm">
               <CheckCircle2 className="w-8 h-8" />
             </div>
-            <h3 className="text-xl font-extrabold text-zinc-900 dark:text-zinc-100 mb-2">
-              {isEn ? 'Inbox is completely clear!' : 'Корзина полностью разобрана!'}
+            <h3 className="text-xl font-extrabold text-zinc-900 dark:text-zinc-100 mb-2.5">
+              {isEn ? 'All available items processed' : 'Все доступные элементы обработаны'}
             </h3>
-            <p className="text-sm text-zinc-500 dark:text-zinc-400 max-w-md mb-6">
-              {isEn ? 'All items are organized into their respective sections and ready for action.' : 'Все задачи распределены по соответствующим разделам и готовы к выполнению.'}
+            <p className="text-sm text-zinc-500 dark:text-zinc-400 max-w-md mb-7 leading-relaxed">
+              {skippedTaskIds.length > 0
+                ? isEn
+                  ? 'Processed items are organized into their sections. Skipped items remain in your Inbox for later.'
+                  : 'Обработанные задачи распределены по разделам, а пропущенные остались в корзине.'
+                : isEn
+                ? 'All items are organized into their respective sections and ready for action.'
+                : 'Все задачи распределены по соответствующим разделам и готовы к выполнению.'}
             </p>
             <button
               ref={primaryButtonRef}
-              onClick={onClose}
+              onClick={handleCloseCompleted}
               className="px-6 py-2.5 rounded-full bg-indigo-600 hover:bg-indigo-700 dark:bg-purple-600 dark:hover:bg-purple-500 text-white font-bold text-xs shadow-md transition-all cursor-pointer focus:ring-4 focus:ring-indigo-500/50 outline-none"
             >
               {isEn ? 'Return to tasks' : 'Вернуться к делам'}
@@ -701,7 +731,7 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
                           const original = (currentTask.notes || '').trim();
                           const hasChanged = trimmed !== original;
                           handleStepAnswer('CONTINUE', {
-                            notes: hasChanged ? (trimmed || undefined) : currentTask.notes,
+                            notes: hasChanged ? (trimmed || null) : currentTask.notes,
                           });
                         }}
                         className="py-3.5 px-6 rounded-2xl bg-indigo-600 hover:bg-indigo-700 dark:bg-purple-600 dark:hover:bg-purple-500 text-white font-bold text-sm shadow-md transition-all active:scale-[0.98] cursor-pointer text-center focus:ring-4 focus:ring-indigo-500/50 outline-none"
@@ -925,6 +955,11 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
                         />
                       </div>
                     </div>
+                    <TaskReminderPicker
+                      reminderOffset={reminderOffset}
+                      onChange={setReminderOffset}
+                      language={language}
+                    />
                     <button
                       onClick={() => {
                         if (scheduledDate && scheduledDate < todayStr) {
@@ -934,6 +969,7 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
                         handleStepAnswer('SUBMIT_CALENDAR', {
                           scheduledDate,
                           scheduledTime: scheduledTime || undefined,
+                          reminderOffset,
                         });
                       }}
                       disabled={!scheduledDate}

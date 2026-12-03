@@ -26,6 +26,7 @@ interface SourceEditorProps {
   searchTerm?: string;
   activeMatchIndex?: number;
   isFullscreen?: boolean;
+  zoomScale?: number;
   language?: Language;
   childPages?: Task[];
   onOpenPage?: (pageId: string) => void;
@@ -42,6 +43,7 @@ export const SourceEditor = forwardRef<SourceEditorRef, SourceEditorProps>(({
   searchTerm,
   activeMatchIndex,
   isFullscreen = false,
+  zoomScale = 1,
   language,
   childPages,
   onOpenPage,
@@ -403,8 +405,20 @@ export const SourceEditor = forwardRef<SourceEditorRef, SourceEditorProps>(({
     }
   };
 
+  // Автоматическое растягивание высоты textarea по содержимому в полноэкранном режиме (без внутреннего скролла)
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    if (isFullscreen) {
+      el.style.height = 'auto';
+      el.style.height = `${Math.max(460, el.scrollHeight)}px`;
+    } else {
+      el.style.height = '';
+    }
+  }, [value, isFullscreen, zoomScale]);
+
   return (
-    <div className={`relative w-full ${isFullscreen ? 'flex-1 flex flex-col min-h-0 gap-3' : ''}`}>
+    <div className="relative w-full">
       <textarea
         ref={textareaRef}
         value={value}
@@ -412,54 +426,39 @@ export const SourceEditor = forwardRef<SourceEditorRef, SourceEditorProps>(({
         onKeyDown={handleKeyDown}
         onContextMenu={handleContextMenu}
         placeholder={placeholder || defaultPlaceholder}
-        className={`w-full p-5 pr-14 rounded-2xl bg-zinc-50 dark:bg-[#191919] border border-zinc-200 dark:border-zinc-800 text-sm font-mono leading-relaxed text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-zinc-400 dark:focus:border-zinc-600 transition-colors ${
-          isFullscreen ? 'flex-1 min-h-[60%] resize-none overflow-y-auto' : 'resize-y min-h-[460px]'
+        style={{ fontSize: 'calc(0.875rem * var(--note-zoom, 1))' }}
+        className={`w-full p-5 pr-14 rounded-2xl bg-zinc-50 dark:bg-[#191919] border border-zinc-200 dark:border-zinc-800 font-mono leading-relaxed text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-zinc-400 dark:focus:border-zinc-600 transition-colors min-h-[460px] ${
+          isFullscreen ? 'resize-none overflow-hidden' : 'resize-y'
         } whitespace-pre-wrap selection:bg-emerald-500/20`}
         spellCheck={false}
       />
 
-      {/* Embedded Link Previews & Child Pages Block (ограничены по высоте в полноэкранном режиме) */}
-      {(discoveredUrls.length > 0 || (childPages && childPages.length > 0)) && (
-        <div
-          className={
-            isFullscreen
-              ? 'shrink-0 max-h-[32%] overflow-y-auto pt-3 border-t border-zinc-200 dark:border-zinc-800 space-y-3'
-              : ''
-          }
-        >
-          {discoveredUrls.length > 0 && (
-            <div
-              className={
-                isFullscreen
-                  ? 'space-y-2'
-                  : 'mt-4 pt-4 border-t border-zinc-200 dark:border-zinc-800 space-y-2'
-              }
-            >
-              <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                {isEn ? `Link Previews (${discoveredUrls.length})` : `Предпросмотр ссылок (${discoveredUrls.length})`}
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {discoveredUrls.map((url) => (
-                  <LinkPreviewCard
-                    key={url}
-                    url={url}
-                  />
-                ))}
-              </div>
-            </div>
-          )}
-
-          {childPages && childPages.length > 0 && (
-            <ChildPagesBlock
-              pages={childPages}
-              onOpenPage={(id) => onOpenPage?.(id)}
-              onCreatePage={() => onCreateChildPage?.()}
-              onPageContextMenu={(e, p) => onPageContextMenu?.(e, p)}
-              language={language}
-              compact={isFullscreen}
-            />
-          )}
+      {/* Embedded Link Previews for discovered links */}
+      {discoveredUrls.length > 0 && (
+        <div className="mt-4 pt-4 border-t border-zinc-200 dark:border-zinc-800 space-y-2">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+            {isEn ? `Link Previews (${discoveredUrls.length})` : `Предпросмотр ссылок (${discoveredUrls.length})`}
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {discoveredUrls.map((url) => (
+              <LinkPreviewCard
+                key={url}
+                url={url}
+              />
+            ))}
+          </div>
         </div>
+      )}
+
+      {/* Child Pages Block directly below discoveredUrls link previews */}
+      {childPages && childPages.length > 0 && (
+        <ChildPagesBlock
+          pages={childPages}
+          onOpenPage={(id) => onOpenPage?.(id)}
+          onCreatePage={() => onCreateChildPage?.()}
+          onPageContextMenu={(e, p) => onPageContextMenu?.(e, p)}
+          language={language}
+        />
       )}
 
       <NoteContextMenu

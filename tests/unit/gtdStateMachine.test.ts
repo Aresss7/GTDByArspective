@@ -155,4 +155,27 @@ describe('GTD State Machine Business Logic', () => {
       expect(res.taskUpdates?.status).toBe('active');
     });
   });
+
+  describe('CALENDAR_FORM reminders', () => {
+    it('should preserve reminder_offset when scheduling task to calendar via processing wizard', () => {
+      const res = GTDStateMachine.transition('CALENDAR_FORM', 'SUBMIT_CALENDAR', {
+        scheduledDate: '2026-12-10',
+        scheduledTime: '14:30',
+        reminderOffset: 30,
+      });
+      expect(res.nextQuestion).toBe('COMPLETED');
+      expect(res.isCompletedItem).toBe(true);
+      expect(res.taskUpdates?.destination).toBe('calendar');
+      expect(res.taskUpdates?.scheduled_date).toBe('2026-12-10');
+      expect(res.taskUpdates?.scheduled_time).toBe('14:30');
+      expect(res.taskUpdates?.reminder_offset).toBe(30);
+    });
+
+    it('should allow null reminder_offset when notifications are disabled', () => {
+      const res = GTDStateMachine.transition('CALENDAR_FORM', 'SUBMIT_CALENDAR', {
+        scheduledDate: '2026-12-10',
+      });
+      expect(res.taskUpdates?.reminder_offset).toBeNull();
+    });
+  });
 });

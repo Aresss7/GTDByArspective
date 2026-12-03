@@ -26,6 +26,7 @@ import { ConfirmDeleteModal } from '../../src/renderer/src/components/ConfirmDel
 import { CreateProjectModal } from '../../src/renderer/src/components/CreateProjectModal';
 import { VisualEditor } from '../../src/renderer/src/components/MarkdownEditor/VisualEditor';
 import { SourceEditor } from '../../src/renderer/src/components/MarkdownEditor/SourceEditor';
+import { ProcessingWizardModal } from '../../src/renderer/src/views/ProcessingWizard/ProcessingWizardModal';
 import { translations } from '../../src/renderer/src/i18n/translations';
 import { ToastProvider } from '../../src/renderer/src/components/ToastNotification';
 
@@ -761,7 +762,41 @@ describe('Project Materials Container Architecture', () => {
         })
       )
     );
-    expect(sourceFullscreenHtml).toContain('min-h-[60%]');
-    expect(sourceFullscreenHtml).toContain('max-h-[32%] overflow-y-auto');
+    expect(sourceFullscreenHtml).toContain('overflow-hidden');
+    expect(sourceFullscreenHtml).not.toContain('max-h-[32%]');
+    expect(sourceFullscreenHtml).not.toContain('overflow-y-auto');
+    const idxText = sourceFullscreenHtml.indexOf('<textarea');
+    const idxLinks = sourceFullscreenHtml.indexOf('Link Previews');
+    const idxPages = sourceFullscreenHtml.indexOf('Подстраница 1');
+    expect(idxText).toBeGreaterThan(-1);
+    expect(idxLinks).toBeGreaterThan(idxText);
+    expect(idxPages).toBeGreaterThan(idxLinks);
+
+    // 5. Экран завершения разбора корзины: правильные отступы и локализованный заголовок RU / EN
+    const wizardRuHtml = renderToString(
+      React.createElement(ProcessingWizardModal, {
+        isOpen: true,
+        onClose: () => {},
+        inboxTasks: [],
+        projects: [],
+        onTaskUpdated: async () => {},
+        language: 'ru',
+      })
+    );
+    expect(wizardRuHtml).toContain('Все доступные элементы обработаны');
+    expect(wizardRuHtml).toContain('top-4 right-5');
+
+    const wizardEnHtml = renderToString(
+      React.createElement(ProcessingWizardModal, {
+        isOpen: true,
+        onClose: () => {},
+        inboxTasks: [],
+        projects: [],
+        onTaskUpdated: async () => {},
+        language: 'en',
+      })
+    );
+    expect(wizardEnHtml).toContain('All available items processed');
+    expect(wizardEnHtml).toContain('top-4 right-5');
   });
 });

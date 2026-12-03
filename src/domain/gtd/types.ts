@@ -33,6 +33,7 @@ export interface DelegationPayload {
 export interface CalendarPayload {
   scheduledDate: string;
   scheduledTime?: string;
+  reminderOffset?: number | null;
 }
 
 export interface ProjectPayload {

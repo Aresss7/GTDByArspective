@@ -142,6 +142,7 @@ export class GTDStateMachine {
               status: 'active',
               scheduled_date: data.scheduledDate,
               scheduled_time: data.scheduledTime || null,
+              reminder_offset: data.reminderOffset !== undefined ? data.reminderOffset : null,
             },
           };
         }

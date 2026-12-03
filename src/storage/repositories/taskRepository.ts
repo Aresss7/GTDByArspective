@@ -181,7 +181,11 @@ export class TaskRepository {
     const updatedTask: Task = {
       ...existing,
       ...updates,
-      notes: effectiveIsContainer ? undefined : (updates.notes !== undefined ? updates.notes : existing.notes),
+      notes: effectiveIsContainer
+        ? undefined
+        : updates.notes !== undefined
+        ? (updates.notes || undefined)
+        : existing.notes,
       is_pinned: effectiveIsPinned,
       is_container: effectiveIsContainer,
       position: updates.position !== undefined ? updates.position : existing.position,

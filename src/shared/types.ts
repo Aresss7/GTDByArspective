@@ -14,7 +14,7 @@ export type TaskStatus = 'active' | 'completed' | 'cancelled';
 export interface Task {
   id: string;
   title: string;
-  notes?: string;
+  notes?: string | null;
   destination: TaskDestination;
   status: TaskStatus;
   project_id?: string | null;

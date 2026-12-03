@@ -40,59 +40,60 @@
 /* Стили заголовков и Markdown в редакторе заметок Tiptap */
 .ProseMirror {
   outline: none !important;
+  font-size: calc(1rem * var(--note-zoom, 1));
 }
 
 .ProseMirror h1 {
-  font-size: 1.85rem !important;
+  font-size: 1.85em !important;
   font-weight: 800 !important;
   line-height: 1.25 !important;
-  margin-top: 1.25rem !important;
-  margin-bottom: 0.65rem !important;
+  margin-top: 1.25em !important;
+  margin-bottom: 0.65em !important;
   letter-spacing: -0.02em !important;
   color: inherit !important;
 }
 
 .ProseMirror h2 {
-  font-size: 1.45rem !important;
+  font-size: 1.45em !important;
   font-weight: 750 !important;
   line-height: 1.3 !important;
-  margin-top: 1rem !important;
-  margin-bottom: 0.5rem !important;
+  margin-top: 1em !important;
+  margin-bottom: 0.5em !important;
   letter-spacing: -0.015em !important;
   color: inherit !important;
 }
 
 .ProseMirror h3 {
-  font-size: 1.2rem !important;
+  font-size: 1.2em !important;
   font-weight: 700 !important;
   line-height: 1.35 !important;
-  margin-top: 0.85rem !important;
-  margin-bottom: 0.4rem !important;
+  margin-top: 0.85em !important;
+  margin-bottom: 0.4em !important;
   color: inherit !important;
 }
 
 .ProseMirror p {
-  margin-top: 0.4rem !important;
-  margin-bottom: 0.4rem !important;
+  margin-top: 0.4em !important;
+  margin-bottom: 0.4em !important;
   line-height: 1.65 !important;
 }
 
 .ProseMirror ul {
   list-style-type: disc !important;
-  padding-left: 1.5rem !important;
-  margin: 0.5rem 0 !important;
+  padding-left: 1.5em !important;
+  margin: 0.5em 0 !important;
 }
 
 .ProseMirror ol {
   list-style-type: decimal !important;
-  padding-left: 1.5rem !important;
-  margin: 0.5rem 0 !important;
+  padding-left: 1.5em !important;
+  margin: 0.5em 0 !important;
 }
 
 .ProseMirror blockquote {
   border-left: 3px solid #10b981 !important;
-  padding-left: 1rem !important;
-  margin: 0.75rem 0 !important;
+  padding-left: 1em !important;
+  margin: 0.75em 0 !important;
   font-style: italic !important;
   opacity: 0.85 !important;
 }
@@ -134,15 +135,15 @@ span[style*="color"] mark {
 /* Чекбоксы в заметках — круглые, выровненные, #191919 в светлой теме и белые в тёмной */
 .ProseMirror ul[data-type="taskList"] {
   list-style: none !important;
-  padding-left: 0.15rem !important;
-  margin: 0.5rem 0 !important;
+  padding-left: 0.15em !important;
+  margin: 0.5em 0 !important;
 }
 
 .ProseMirror ul[data-type="taskList"] li {
   display: flex !important;
   align-items: flex-start !important;
-  gap: 0.65rem !important;
-  margin: 0.35rem 0 !important;
+  gap: 0.65em !important;
+  margin: 0.35em 0 !important;
   list-style: none !important;
 }
 
@@ -153,7 +154,7 @@ span[style*="color"] mark {
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
-  height: 1.5rem !important; /* Ровное выравнивание с высотой строки текста */
+  height: 1.5em !important; /* Ровное выравнивание с высотой строки текста */
   margin: 0 !important;
   padding: 0 !important;
 }
@@ -165,8 +166,8 @@ span[style*="color"] mark {
 .ProseMirror ul[data-type="taskList"] li > label input[type="checkbox"] {
   appearance: none !important;
   -webkit-appearance: none !important;
-  width: 1.18rem !important;
-  height: 1.18rem !important;
+  width: 1.18em !important;
+  height: 1.18em !important;
   border-radius: 9999px !important; /* КРУГЛЫЙ чекбокс */
   border: 1.75px solid #a1a1aa !important;
   outline: none !important;
@@ -214,12 +215,12 @@ span[style*="color"] mark {
 .ProseMirror ul[data-type="taskList"] li > div {
   flex: 1 1 auto !important;
   min-width: 0 !important;
-  line-height: 1.5rem !important;
+  line-height: 1.5em !important;
 }
 
 .ProseMirror ul[data-type="taskList"] li > div > p {
   margin: 0 !important;
-  line-height: 1.5rem !important;
+  line-height: 1.5em !important;
 }
 
 /* Завершённые задачи НЕ перечёркиваются, а становятся более серыми */

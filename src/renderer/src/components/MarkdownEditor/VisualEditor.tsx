@@ -330,7 +330,7 @@ export const CodeBlockComponent: React.FC<any> = ({ node, editor, getPos }) => {
           )}
         </button>
       </div>
-      <pre className="p-4 font-mono text-xs text-zinc-100 overflow-x-auto bg-transparent m-0 leading-relaxed">
+      <pre className="p-4 font-mono text-[0.82em] text-zinc-100 overflow-x-auto bg-transparent m-0 leading-relaxed">
         <NodeViewContent as={'code' as any} className="font-mono block" />
       </pre>
     </NodeViewWrapper>
@@ -502,7 +502,7 @@ export const VisualEditor = forwardRef<VisualEditorRef, VisualEditorProps>(({
     content: initialMarkdown,
     editorProps: {
       attributes: {
-        class: 'prose dark:prose-invert max-w-none focus:outline-none min-h-[460px] p-5 pr-14 text-sm md:text-base leading-relaxed text-zinc-900 dark:text-zinc-100',
+        class: 'prose dark:prose-invert max-w-none focus:outline-none min-h-[460px] p-5 pr-14 leading-relaxed text-zinc-900 dark:text-zinc-100',
       },
       clipboardTextSerializer: (slice: any, view: any): string => {
         const { state } = view;
@@ -829,12 +829,10 @@ export const VisualEditor = forwardRef<VisualEditorRef, VisualEditorProps>(({
   };
 
   return (
-    <div className={`relative w-full ${isFullscreen ? 'flex-1 flex flex-col min-h-0 gap-3' : ''}`}>
+    <div className="relative w-full">
       <div 
         onContextMenu={handleContextMenu}
-        className={`relative w-full rounded-2xl bg-zinc-50 dark:bg-[#191919] border border-zinc-200 dark:border-zinc-800 transition-colors focus-within:border-zinc-400 dark:focus-within:border-zinc-600 ${
-          isFullscreen ? 'flex-1 min-h-[60%] overflow-y-auto' : ''
-        }`}
+        className="relative w-full rounded-2xl bg-zinc-50 dark:bg-[#191919] border border-zinc-200 dark:border-zinc-800 transition-colors focus-within:border-zinc-400 dark:focus-within:border-zinc-600"
       >
         <DragHandle editor={editor} className="gtd-drag-handle">
           <div
@@ -844,51 +842,35 @@ export const VisualEditor = forwardRef<VisualEditorRef, VisualEditorProps>(({
             <GripVertical className="w-3.5 h-3.5" />
           </div>
         </DragHandle>
-        <EditorContent editor={editor} className={isFullscreen ? 'min-h-full' : ''} />
+        <EditorContent editor={editor} />
       </div>
 
-      {/* Embedded Link Previews & Child Pages Block (в полноэкранном режиме ограничены по высоте и не сжимают редактор) */}
-      {(discoveredUrls.length > 0 || (childPages && childPages.length > 0)) && (
-        <div
-          className={
-            isFullscreen
-              ? 'shrink-0 max-h-[32%] overflow-y-auto pt-3 border-t border-zinc-200 dark:border-zinc-800 space-y-3'
-              : ''
-          }
-        >
-          {discoveredUrls.length > 0 && (
-            <div
-              className={
-                isFullscreen
-                  ? 'space-y-2'
-                  : 'mt-4 pt-4 border-t border-zinc-200 dark:border-zinc-800 space-y-2'
-              }
-            >
-              <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                {isEn ? `Link Previews (${discoveredUrls.length})` : `Предпросмотр ссылок (${discoveredUrls.length})`}
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {discoveredUrls.map((url) => (
-                  <LinkPreviewCard
-                    key={url}
-                    url={url}
-                  />
-                ))}
-              </div>
-            </div>
-          )}
-
-          {childPages && childPages.length > 0 && (
-            <ChildPagesBlock
-              pages={childPages}
-              onOpenPage={(id) => onOpenPage?.(id)}
-              onCreatePage={() => onCreateChildPage?.()}
-              onPageContextMenu={(e, p) => onPageContextMenu?.(e, p)}
-              language={language}
-              compact={isFullscreen}
-            />
-          )}
+      {/* Embedded Link Previews for discovered links */}
+      {discoveredUrls.length > 0 && (
+        <div className="mt-4 pt-4 border-t border-zinc-200 dark:border-zinc-800 space-y-2">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+            {isEn ? `Link Previews (${discoveredUrls.length})` : `Предпросмотр ссылок (${discoveredUrls.length})`}
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {discoveredUrls.map((url) => (
+              <LinkPreviewCard
+                key={url}
+                url={url}
+              />
+            ))}
+          </div>
         </div>
+      )}
+
+      {/* Child Pages Block directly below discoveredUrls link previews */}
+      {childPages && childPages.length > 0 && (
+        <ChildPagesBlock
+          pages={childPages}
+          onOpenPage={(id) => onOpenPage?.(id)}
+          onCreatePage={() => onCreateChildPage?.()}
+          onPageContextMenu={(e, p) => onPageContextMenu?.(e, p)}
+          language={language}
+        />
       )}
 
       {/* Right-click Context Menu */}

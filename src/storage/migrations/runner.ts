@@ -313,6 +313,44 @@ export const migrations: Migration[] = [
       }
     },
   },
+  {
+    id: 12,
+    name: '012_preserve_pinned_notes_position',
+    up: (db: Database.Database) => {
+      const pinnedNotes = db
+        .prepare(
+          "SELECT id, position, updated_at, created_at FROM tasks WHERE destination = 'notes' AND deleted_at IS NULL AND (parent_id IS NULL OR parent_id = '') AND is_pinned = 1"
+        )
+        .all() as Array<{
+        id: string;
+        position: number | null;
+        updated_at: string | null;
+        created_at: string;
+      }>;
+
+      if (pinnedNotes.length === 0) return;
+
+      const hasUnpositioned = pinnedNotes.some((n) => !(typeof n.position === 'number' && n.position > 0));
+      if (!hasUnpositioned) return;
+
+      // Фиксируем текущий визуальный порядок закреплённых заметок в position без изменения updated_at
+      const ordered = [...pinnedNotes].sort((a, b) => {
+        const posA = typeof a.position === 'number' && a.position > 0 ? a.position : null;
+        const posB = typeof b.position === 'number' && b.position > 0 ? b.position : null;
+        if (posA !== null && posB !== null && posA !== posB) return posA - posB;
+        if (posA === null && posB !== null) return -1;
+        if (posA !== null && posB === null) return 1;
+        const aTime = new Date(a.updated_at || a.created_at).getTime();
+        const bTime = new Date(b.updated_at || b.created_at).getTime();
+        return bTime - aTime;
+      });
+
+      const stmt = db.prepare('UPDATE tasks SET position = ? WHERE id = ?');
+      ordered.forEach((n, index) => {
+        stmt.run((index + 1) * 1000, n.id);
+      });
+    },
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

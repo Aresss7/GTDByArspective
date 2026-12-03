@@ -30,6 +30,16 @@ interface MarkdownNoteEditorProps {
   onPageContextMenu?: (e: React.MouseEvent, page: Task) => void;
 }
 
+const NOTE_ZOOM_STORAGE_KEY = 'gtd-note-zoom';
+const MIN_NOTE_ZOOM = 0.7;
+const MAX_NOTE_ZOOM = 2.2;
+const NOTE_ZOOM_STEP = 0.1;
+
+function clampZoom(val: number): number {
+  const rounded = Math.round(val * 10) / 10;
+  return Math.max(MIN_NOTE_ZOOM, Math.min(MAX_NOTE_ZOOM, rounded));
+}
+
 export const MarkdownNoteEditor = forwardRef<MarkdownNoteEditorRef, MarkdownNoteEditorProps>(({
   value,
   onChange,
@@ -51,7 +61,13 @@ export const MarkdownNoteEditor = forwardRef<MarkdownNoteEditorRef, MarkdownNote
   // Always start in visual mode when opening a note
   const [mode, setMode] = useState<'visual' | 'source'>('visual');
   const [content, setContent] = useState(value);
+  const [zoomScale, setZoomScale] = useState<number>(() => {
+    if (typeof localStorage === 'undefined') return 1;
+    const saved = Number(localStorage.getItem(NOTE_ZOOM_STORAGE_KEY));
+    return Number.isFinite(saved) && saved > 0 ? clampZoom(saved) : 1;
+  });
 
+  const editorRootRef = useRef<HTMLDivElement>(null);
   const visualEditorRef = useRef<VisualEditorRef>(null);
   const sourceEditorRef = useRef<SourceEditorRef>(null);
 
@@ -97,6 +113,40 @@ export const MarkdownNoteEditor = forwardRef<MarkdownNoteEditorRef, MarkdownNote
     setContent(value);
   }, [value]);
 
+  // Масштабирование текста заметки через Ctrl + колесо мыши (и сброс на Ctrl + 0)
+  useEffect(() => {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(NOTE_ZOOM_STORAGE_KEY, String(zoomScale));
+    }
+  }, [zoomScale]);
+
+  useEffect(() => {
+    const root = editorRootRef.current;
+    if (!root) return;
+
+    const handleWheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.deltaY === 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const delta = e.deltaY < 0 ? NOTE_ZOOM_STEP : -NOTE_ZOOM_STEP;
+      setZoomScale((prev) => clampZoom(prev + delta));
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === '0') {
+        e.preventDefault();
+        setZoomScale(1);
+      }
+    };
+
+    root.addEventListener('wheel', handleWheel, { passive: false });
+    root.addEventListener('keydown', handleKeyDown);
+    return () => {
+      root.removeEventListener('wheel', handleWheel);
+      root.removeEventListener('keydown', handleKeyDown);
+    };
+  }, []);
+
   const handleSwitchMode = (targetMode: 'visual' | 'source') => {
     if (targetMode === mode) return;
 
@@ -122,8 +172,10 @@ export const MarkdownNoteEditor = forwardRef<MarkdownNoteEditorRef, MarkdownNote
     onChange(newVal);
   };
 
+  const zoomPercent = Math.round(zoomScale * 100);
+
   return (
-    <div className={`space-y-3 ${isFullscreen ? 'h-full flex-1 flex flex-col min-h-0' : ''}`}>
+    <div ref={editorRootRef} className="space-y-3 w-full">
       {/* Mode Switcher & Stats Header (скрывается в полноэкранном режиме) */}
       {!isFullscreen && (
         <div className="flex items-center justify-between">
@@ -158,6 +210,16 @@ export const MarkdownNoteEditor = forwardRef<MarkdownNoteEditorRef, MarkdownNote
           </div>
 
           <div className="flex items-center space-x-3">
+            {zoomScale !== 1 && (
+              <button
+                type="button"
+                onClick={() => setZoomScale(1)}
+                className="px-2 py-0.5 rounded-md bg-zinc-100 dark:bg-[#282828] border border-zinc-200 dark:border-zinc-700 text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white transition-colors cursor-pointer"
+                title={isEn ? 'Click or press Ctrl+0 to reset zoom' : 'Нажмите или Ctrl+0 для сброса масштаба'}
+              >
+                {zoomPercent}%
+              </button>
+            )}
             <span className="text-[11px] text-zinc-400">
               {isEn 
                 ? `${content.length} chars • ${content.split('\n').filter(Boolean).length} lines`
@@ -168,7 +230,20 @@ export const MarkdownNoteEditor = forwardRef<MarkdownNoteEditorRef, MarkdownNote
       )}
 
       {/* Editor Body */}
-      <div className={`relative ${isFullscreen ? 'flex-1 flex flex-col h-full min-h-0 overflow-hidden' : ''}`}>
+      <div
+        className="relative w-full"
+        style={{ '--note-zoom': String(zoomScale) } as React.CSSProperties}
+      >
+        {isFullscreen && zoomScale !== 1 && (
+          <button
+            type="button"
+            onClick={() => setZoomScale(1)}
+            className="absolute top-3 right-12 z-30 h-8 px-2.5 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-100/90 dark:bg-[#282828]/90 hover:bg-zinc-200 dark:hover:bg-[#333333] text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white flex items-center justify-center transition-all cursor-pointer shadow-xs backdrop-blur-xs"
+            title={isEn ? 'Click or press Ctrl+0 to reset zoom' : 'Нажмите или Ctrl+0 для сброса масштаба'}
+          >
+            {zoomPercent}%
+          </button>
+        )}
         {onToggleFullscreen && (
           <button
             type="button"
@@ -208,6 +283,7 @@ export const MarkdownNoteEditor = forwardRef<MarkdownNoteEditorRef, MarkdownNote
             searchTerm={searchTerm}
             activeMatchIndex={activeMatchIndex}
             isFullscreen={isFullscreen}
+            zoomScale={zoomScale}
             language={language}
             childPages={childPages}
             onOpenPage={onOpenPage}

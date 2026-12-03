@@ -105,7 +105,7 @@ export const EditTaskModal: React.FC<EditTaskModalProps> = ({
     try {
       await onSave(task.id, {
         title: title.trim(),
-        notes: notes.trim() || undefined,
+        notes: notes.trim() || null,
         destination,
         project_id: projectId || null,
         scheduled_date: destination === 'calendar' ? scheduledDate || null : null,

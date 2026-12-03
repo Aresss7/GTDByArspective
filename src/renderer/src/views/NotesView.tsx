@@ -25,6 +25,7 @@ import { MaterialContainerPage } from '../components/MaterialContainerPage';
 import { MarkdownPreview } from '../components/MarkdownEditor';
 import { Language, translations } from '../i18n/translations';
 import { useToast } from '../components/ToastNotification';
+import { getNextPinnedNotePosition, sortNotesForDisplay } from '../utils/noteSorting';
 import {
   isMaterialContainer,
   getContainerPagesCount,
@@ -193,7 +194,7 @@ export const NotesView: React.FC<NotesViewProps> = ({
     const isCurrentlyPinned = Boolean(note.is_pinned);
     if (isCurrentlyPinned) {
       if (window.gtdApi) {
-        await window.gtdApi.updateTask(note.id, { is_pinned: 0 });
+        await window.gtdApi.updateTask(note.id, { is_pinned: 0, position: 0 });
         await onTaskUpdated();
       }
     } else {
@@ -205,7 +206,8 @@ export const NotesView: React.FC<NotesViewProps> = ({
         return;
       }
       if (window.gtdApi) {
-        await window.gtdApi.updateTask(note.id, { is_pinned: 1 });
+        const nextPinPosition = getNextPinnedNotePosition(noteItems);
+        await window.gtdApi.updateTask(note.id, { is_pinned: 1, position: nextPinPosition });
         await onTaskUpdated();
       }
     }
@@ -229,23 +231,10 @@ export const NotesView: React.FC<NotesViewProps> = ({
     });
   }, [noteItems, searchQuery, projectsMap, projects, trashProjects]);
 
-  // Закреплённые активные заметки верхнего уровня идут первыми, далее вручную упорядоченные или по дате обновления
+  // Закреплённые активные заметки верхнего уровня идут первыми и сохраняют порядок при редактировании,
+  // а незакреплённые поднимаются в самый верх своей группы после редактирования
   const sortedNotes = useMemo(() => {
-    return [...filteredNotes].sort((a, b) => {
-      const aPin = !a.parent_id && Boolean(a.is_pinned) ? 1 : 0;
-      const bPin = !b.parent_id && Boolean(b.is_pinned) ? 1 : 0;
-      if (aPin !== bPin) return bPin - aPin;
-      const posA = typeof a.position === 'number' && a.position > 0 ? a.position : null;
-      const posB = typeof b.position === 'number' && b.position > 0 ? b.position : null;
-      if (posA !== null && posB !== null) {
-        return posA - posB;
-      }
-      if (posA === null && posB !== null) return -1;
-      if (posA !== null && posB === null) return 1;
-      const aTime = new Date(a.updated_at || a.created_at).getTime();
-      const bTime = new Date(b.updated_at || b.created_at).getTime();
-      return bTime - aTime;
-    });
+    return sortNotesForDisplay(filteredNotes);
   }, [filteredNotes]);
 
   const draggedNoteIdRef = useRef<string | null>(null);

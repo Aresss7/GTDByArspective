@@ -26,7 +26,7 @@ export interface ParsedSearchQuery {
 export interface SearchableItem {
   id?: string;
   title?: string;
-  notes?: string;
+  notes?: string | null;
   description?: string;
   project_title?: string;
   project_name?: string;
