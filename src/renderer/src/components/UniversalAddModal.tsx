@@ -178,7 +178,7 @@ export const UniversalAddModal: React.FC<UniversalAddModalProps> = ({
         return isEn ? 'Detailed Task' : 'Подробная задача';
       case 'next_actions':
       default:
-        return isEn ? 'To «Next Actions»' : 'В «Следующие действия»';
+        return isEn ? 'To «Next Actions»' : 'В «Текущие задачи»';
     }
   };
 
@@ -420,8 +420,8 @@ export const UniversalAddModal: React.FC<UniversalAddModalProps> = ({
   };
 
   const destinationOptions = [
-    { id: 'next_actions', label: isEn ? 'Next Actions' : 'Текущие действия', icon: CheckSquare },
-    { id: 'inbox', label: isEn ? 'GTD Inbox' : 'Корзина ГТД', icon: Inbox },
+    { id: 'next_actions', label: isEn ? 'Next Actions' : 'Текущие задачи', icon: CheckSquare },
+    { id: 'inbox', label: isEn ? 'GTD Inbox' : 'Корзина GTD', icon: Inbox },
     { id: 'calendar', label: isEn ? 'Calendar' : 'Календарь', icon: Calendar },
     { id: 'waiting_for', label: isEn ? 'Waiting For' : 'Делегированные', icon: UserCheck },
     { id: 'someday', label: isEn ? 'Someday / Maybe' : 'Когда-нибудь потом', icon: Clock },
@@ -686,7 +686,7 @@ export const UniversalAddModal: React.FC<UniversalAddModalProps> = ({
                   {isEn ? 'New Task' : 'Новая задача'}
                 </h3>
                 <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                  {destination === 'next_actions' ? (isEn ? 'Adding to «Next Actions»' : 'Добавление в «Текущие действия»') : 
+                  {destination === 'next_actions' ? (isEn ? 'Adding to «Next Actions»' : 'Добавление в «Текущие задачи»') : 
                    destination === 'calendar' ? (isEn ? 'Schedule event in Calendar' : 'Запланировать событие в Календарь') :
                    destination === 'waiting_for' ? (isEn ? 'Delegated item' : 'Делегированное поручение') :
                    destination === 'someday' ? (isEn ? 'Idea for «Someday / Maybe»' : 'Идея в «Когда-нибудь потом»') :

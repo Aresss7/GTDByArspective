@@ -119,6 +119,10 @@ const api: GtdApi = {
     ipcRenderer.invoke('system:setWindowCloseAction', action),
   getWindowCloseAction: () =>
     ipcRenderer.invoke('system:getWindowCloseAction'),
+  setAutoLaunchSettings: (settings: import('../shared/types').AutoLaunchSettings) =>
+    ipcRenderer.invoke('system:setAutoLaunchSettings', settings),
+  getAutoLaunchSettings: () =>
+    ipcRenderer.invoke('system:getAutoLaunchSettings'),
 };
 
 contextBridge.exposeInMainWorld('gtdApi', api);

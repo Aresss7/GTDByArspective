@@ -531,10 +531,13 @@ export class SyncRepository {
             const notesChanged = Boolean(cleanNotes !== null && cleanNotes !== local.notes);
             const destinationChanged = Boolean(tDestination && tDestination !== local.destination);
             const statusChanged = Boolean(tStatus && tStatus !== local.status);
+            const hasScheduledDateField = t.scheduled_date !== undefined || t.scheduledDate !== undefined;
+            const hasScheduledTimeField = t.scheduled_time !== undefined || t.scheduledTime !== undefined;
+            const hasDueDateField = t.due_date !== undefined || t.dueDate !== undefined;
             const datesChanged = Boolean(
-              (tScheduledDate !== null && tScheduledDate !== local.scheduled_date) ||
-              (tScheduledTime !== null && tScheduledTime !== local.scheduled_time) ||
-              (tDueDate !== null && tDueDate !== local.due_date)
+              (hasScheduledDateField && (tScheduledDate ?? null) !== (local.scheduled_date ?? null)) ||
+              (hasScheduledTimeField && (tScheduledTime ?? null) !== (local.scheduled_time ?? null)) ||
+              (hasDueDateField && (tDueDate ?? null) !== (local.due_date ?? null))
             );
             const pinnedChanged = (t.is_pinned !== undefined || t.isPinned !== undefined) && tIsPinned !== local.is_pinned;
             const containerChanged = hasIsContainerField && tIsContainer !== (local.is_container ? 1 : 0);

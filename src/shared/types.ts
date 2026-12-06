@@ -243,9 +243,18 @@ export interface GtdApi {
   closeWindow: () => Promise<void>;
   setWindowCloseAction: (action: WindowCloseAction) => Promise<void>;
   getWindowCloseAction: () => Promise<WindowCloseAction>;
+  setAutoLaunchSettings?: (settings: AutoLaunchSettings) => Promise<AutoLaunchSettings>;
+  getAutoLaunchSettings?: () => Promise<AutoLaunchSettings>;
 }
 
 export type WindowCloseAction = 'tray' | 'quit';
+
+export type AutoLaunchMode = 'tray' | 'window';
+
+export interface AutoLaunchSettings {
+  enabled: boolean;
+  mode: AutoLaunchMode;
+}
 
 export type InboxReminderFrequency = 'off' | 'daily' | 'weekly';
 

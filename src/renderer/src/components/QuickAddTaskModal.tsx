@@ -106,8 +106,8 @@ export const QuickAddTaskModal: React.FC<QuickAddTaskModalProps> = ({
   };
 
   const destinationOptions = [
-    { id: 'next_actions', label: 'Текущие действия', icon: CheckSquare },
-    { id: 'inbox', label: 'Корзина ГТД', icon: Inbox },
+    { id: 'next_actions', label: 'Текущие задачи', icon: CheckSquare },
+    { id: 'inbox', label: 'Корзина GTD', icon: Inbox },
     { id: 'calendar', label: 'Календарь', icon: Calendar },
     { id: 'waiting_for', label: 'Делегированные', icon: UserCheck },
     { id: 'someday', label: 'Когда-нибудь потом', icon: Clock },
@@ -129,7 +129,7 @@ export const QuickAddTaskModal: React.FC<QuickAddTaskModalProps> = ({
           <div>
             <h2 className="text-lg font-bold tracking-tight">Новая задача</h2>
             <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-              {destination === 'next_actions' ? 'Добавление в «Текущие действия»' : 
+              {destination === 'next_actions' ? 'Добавление в «Текущие задачи»' : 
                destination === 'calendar' ? 'Запланировать событие в Календарь' :
                destination === 'waiting_for' ? 'Делегированное поручение' :
                destination === 'someday' ? 'Идея в «Когда-нибудь потом»' :

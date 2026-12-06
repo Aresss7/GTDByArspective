@@ -71,9 +71,9 @@ export const TrashView: React.FC<TrashViewProps> = ({
   const getDestinationName = (dest?: string | null) => {
     switch (dest) {
       case 'next_actions':
-        return isEn ? '«Next Actions»' : '«Текущие действия»';
+        return isEn ? '«Next Actions»' : '«Текущие задачи»';
       case 'inbox':
-        return isEn ? '«GTD Inbox»' : '«Корзина ГТД»';
+        return isEn ? '«GTD Inbox»' : '«Корзина GTD»';
       case 'calendar':
         return isEn ? '«Calendar»' : '«Календарь»';
       case 'waiting_for':

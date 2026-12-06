@@ -154,6 +154,47 @@ function pluralizeTasks(count: number): string {
   return `${count} задач`;
 }
 
+export function formatLocalDateStr(date: Date = new Date()): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+export interface TodayScheduledNotificationTask {
+  id: string;
+  title: string;
+  scheduled_date?: string;
+  scheduled_time?: string;
+  due_date?: string;
+  due_time?: string;
+  destination: string;
+}
+
+/**
+ * Выбирает активные задачи календаря, реально запланированные на указанную локальную дату (YYYY-MM-DD),
+ * без индивидуального reminder_offset и без удалённых/завершённых задач или задач закрытых проектов.
+ */
+export function getTodayScheduledNotificationTasks(
+  db: ReturnType<typeof getDatabase>,
+  todayStr: string
+): TodayScheduledNotificationTask[] {
+  return db.prepare(`
+    SELECT t.id, t.title, t.scheduled_date, t.scheduled_time, t.due_date, t.due_time, t.destination
+    FROM tasks t
+    LEFT JOIN projects p ON t.project_id = p.id
+    WHERE t.status = 'active'
+      AND t.destination = 'calendar'
+      AND t.deleted_at IS NULL
+      AND COALESCE(t.is_container, 0) = 0
+      AND t.reminder_offset IS NULL
+      AND (t.project_id IS NULL OR (p.id IS NOT NULL AND p.status = 'active' AND p.deleted_at IS NULL))
+      AND t.scheduled_date IS NOT NULL
+      AND substr(trim(t.scheduled_date), 1, 10) = ?
+    ORDER BY COALESCE(t.scheduled_time, t.due_time, '23:59') ASC
+  `).all(todayStr) as TodayScheduledNotificationTask[];
+}
+
 /**
  * Проверка напоминаний с агрегацией по времени и защитой от повторов при перезапуске
  */
@@ -161,7 +202,7 @@ export function checkReminders(): void {
   try {
     const db = getDatabase();
     const now = new Date();
-    const todayStr = now.toISOString().split('T')[0]; // YYYY-MM-DD
+    const todayStr = formatLocalDateStr(now); // Локальная дата YYYY-MM-DD
     const curMinutesTotal = now.getHours() * 60 + now.getMinutes();
     const nowEpoch = now.getTime();
 
@@ -171,13 +212,16 @@ export function checkReminders(): void {
     // 1. Индивидуальные напоминания задач по установленному reminder_offset (0, 10, 15, 30, 60, 120, 1440 минут)
     try {
       const tasksWithReminders = db.prepare(`
-        SELECT id, title, scheduled_date, scheduled_time, due_date, due_time, reminder_offset
-        FROM tasks
-        WHERE status = 'active'
-          AND destination != 'trash'
-          AND deleted_at IS NULL
-          AND reminder_offset IS NOT NULL
-          AND (scheduled_date IS NOT NULL OR due_date IS NOT NULL)
+        SELECT t.id, t.title, t.scheduled_date, t.scheduled_time, t.due_date, t.due_time, t.reminder_offset
+        FROM tasks t
+        LEFT JOIN projects p ON t.project_id = p.id
+        WHERE t.status = 'active'
+          AND t.destination NOT IN ('trash', 'notes', 'someday', 'waiting_for')
+          AND t.deleted_at IS NULL
+          AND COALESCE(t.is_container, 0) = 0
+          AND (t.project_id IS NULL OR (p.id IS NOT NULL AND p.status = 'active' AND p.deleted_at IS NULL))
+          AND t.reminder_offset IS NOT NULL
+          AND (t.scheduled_date IS NOT NULL OR t.due_date IS NOT NULL)
       `).all() as Array<{
         id: string;
         title: string;
@@ -189,7 +233,8 @@ export function checkReminders(): void {
       }>;
 
       for (const task of tasksWithReminders) {
-        const targetDate = (task.scheduled_date || task.due_date)!;
+        const rawTargetDate = (task.scheduled_date || task.due_date)!;
+        const targetDate = rawTargetDate.trim().slice(0, 10);
         const targetTime = task.scheduled_time || task.due_time || '09:00';
         const [y, m, d] = targetDate.split('-').map(Number);
         const [hh, mm] = targetTime.split(':').map(Number);
@@ -257,7 +302,7 @@ export function checkReminders(): void {
               const count = inboxRow?.count || 0;
               if (count > 0) {
                 showNativeNotification({
-                  title: 'Разбор корзины ГТД',
+                  title: 'Разбор корзины GTD',
                   body: `В вашей корзине ${pluralizeTasks(count)}. Самое время навести порядок!`,
                 });
                 state.inboxReviewSent = true;
@@ -287,7 +332,7 @@ export function checkReminders(): void {
             if (curMinutesTotal >= targetMinutes && curMinutesTotal <= targetMinutes + 15) {
               showNativeNotification({
                 title: 'Еженедельный обзор (Weekly Review)',
-                body: 'Время провести еженедельный обзор: актуализируйте проекты, следующие действия и списки ГТД!',
+                body: 'Время провести еженедельный обзор: актуализируйте проекты, текущие задачи и списки GTD!',
               });
               state.weeklyReviewSent = true;
               stateModified = true;
@@ -299,31 +344,8 @@ export function checkReminders(): void {
       console.warn('[Notifications] Error checking weekly review reminder:', e);
     }
 
-    // 3. Выбираем активные задачи на сегодня (календарь, дедлайны или контрольные даты ожидания) без индивидуального reminder_offset
-    const dueTasks = db.prepare(`
-      SELECT id, title, scheduled_date, scheduled_time, due_date, due_time, destination, check_date, waiting_for
-      FROM tasks
-      WHERE status = 'active'
-        AND destination != 'trash'
-        AND deleted_at IS NULL
-        AND reminder_offset IS NULL
-        AND (
-          scheduled_date = ? OR
-          due_date = ? OR
-          check_date = ?
-        )
-      ORDER BY COALESCE(scheduled_time, due_time, '23:59') ASC
-    `).all(todayStr, todayStr, todayStr) as Array<{
-      id: string;
-      title: string;
-      scheduled_date?: string;
-      scheduled_time?: string;
-      due_date?: string;
-      due_time?: string;
-      destination: string;
-      check_date?: string;
-      waiting_for?: string;
-    }>;
+    // 3. Выбираем активные задачи из Календаря, запланированные на сегодня, без индивидуального reminder_offset
+    const dueTasks = getTodayScheduledNotificationTasks(db, todayStr);
 
     if (dueTasks.length > 0) {
       // 3.1 Задачи с точным временем без спец-напоминания (уведомляем заранее — за 0..15 минут)

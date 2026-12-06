@@ -31,7 +31,7 @@ import {
 import { Language, translations } from '../i18n/translations';
 import { useToast } from '../components/ToastNotification';
 import { CustomTimePicker } from '../components/CustomTimePicker';
-import { WindowCloseAction, InboxReminderFrequency } from '@shared/types';
+import { WindowCloseAction, InboxReminderFrequency, AutoLaunchMode, AutoLaunchSettings } from '@shared/types';
 
 export type DefaultCaptureTabSetting = 'inbox' | 'current_menu';
 export type ThemeMode = 'system' | 'light' | 'dark';
@@ -155,10 +155,30 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [exporting, setExporting] = useState(false);
   const [importing, setImporting] = useState(false);
 
+  const [autoLaunch, setAutoLaunch] = useState<AutoLaunchSettings>(() => {
+    if (typeof localStorage === 'undefined') return { enabled: false, mode: 'tray' };
+    return {
+      enabled: localStorage.getItem('gtd-autostart-enabled') === 'true',
+      mode: localStorage.getItem('gtd-autostart-mode') === 'window' ? 'window' : 'tray',
+    };
+  });
+
   useEffect(() => {
     if (window.gtdApi?.getAppVersion) {
       window.gtdApi.getAppVersion().then((v) => {
         if (v) setAppVersion(v);
+      }).catch(() => {});
+    }
+
+    if (window.gtdApi?.getAutoLaunchSettings) {
+      window.gtdApi.getAutoLaunchSettings().then((s) => {
+        if (s) {
+          setAutoLaunch(s);
+          if (typeof localStorage !== 'undefined') {
+            localStorage.setItem('gtd-autostart-enabled', String(s.enabled));
+            localStorage.setItem('gtd-autostart-mode', s.mode);
+          }
+        }
       }).catch(() => {});
     }
 
@@ -221,6 +241,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         weeklyReviewDay: day,
         weeklyReviewTime: time,
       }).catch(() => {});
+    }
+  };
+
+  const handleUpdateAutoLaunch = async (enabled: boolean, mode: AutoLaunchMode) => {
+    const next: AutoLaunchSettings = { enabled, mode };
+    setAutoLaunch(next);
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem('gtd-autostart-enabled', String(enabled));
+      localStorage.setItem('gtd-autostart-mode', mode);
+    }
+    if (window.gtdApi?.setAutoLaunchSettings) {
+      try {
+        const saved = await window.gtdApi.setAutoLaunchSettings(next);
+        if (saved) setAutoLaunch(saved);
+      } catch (err) {
+        console.error('Failed to update auto launch settings:', err);
+      }
     }
   };
 
@@ -410,6 +447,95 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </p>
           </div>
         </div>
+      </div>
+
+      {/* Секция: Автозапуск вместе с Windows (первый пункт настроек) */}
+      <div className="bg-white dark:bg-[#1f1f1f] border border-zinc-200 dark:border-zinc-800 rounded-3xl p-6 shadow-xs space-y-4">
+        <div className="flex items-center justify-between gap-4 max-w-2xl">
+          <div className="space-y-0.5">
+            <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100 flex items-center space-x-2">
+              <Power className="w-4 h-4 text-zinc-700 dark:text-zinc-300" />
+              <span>{t.autoLaunchTitle}</span>
+            </h3>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              {t.autoLaunchDesc}
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={autoLaunch.enabled}
+            onClick={() => handleUpdateAutoLaunch(!autoLaunch.enabled, autoLaunch.mode)}
+            className={`w-11 h-6 flex items-center rounded-full p-1 transition-colors cursor-pointer shrink-0 ${
+              autoLaunch.enabled ? 'bg-zinc-900 dark:bg-zinc-100' : 'bg-zinc-300 dark:bg-zinc-700'
+            }`}
+          >
+            <div
+              className={`w-4 h-4 rounded-full shadow-md transform transition-transform ${
+                autoLaunch.enabled ? 'translate-x-5 bg-white dark:bg-zinc-900' : 'translate-x-0 bg-white'
+              }`}
+            />
+          </button>
+        </div>
+
+        {autoLaunch.enabled && (
+          <div className="space-y-2.5 pt-2 border-t border-zinc-100 dark:border-zinc-800 animate-fadeIn">
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              {t.autoLaunchModeLabel}
+            </p>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-w-2xl">
+              <button
+                type="button"
+                onClick={() => handleUpdateAutoLaunch(true, 'tray')}
+                className={`flex items-start justify-between p-4 rounded-2xl border text-left transition-all cursor-pointer ${
+                  autoLaunch.mode === 'tray'
+                    ? 'border-zinc-900 dark:border-white bg-zinc-50 dark:bg-[#252525] shadow-xs'
+                    : 'border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700'
+                }`}
+              >
+                <div className="space-y-1 pr-2">
+                  <div className="flex items-center space-x-2">
+                    <Minimize2 className="w-4 h-4 text-zinc-600 dark:text-zinc-400" />
+                    <span className="text-xs font-bold text-zinc-900 dark:text-zinc-100">
+                      {t.autoLaunchTray}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-relaxed">
+                    {t.autoLaunchTrayDesc}
+                  </p>
+                </div>
+                {autoLaunch.mode === 'tray' && (
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0 mt-1" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleUpdateAutoLaunch(true, 'window')}
+                className={`flex items-start justify-between p-4 rounded-2xl border text-left transition-all cursor-pointer ${
+                  autoLaunch.mode === 'window'
+                    ? 'border-zinc-900 dark:border-white bg-zinc-50 dark:bg-[#252525] shadow-xs'
+                    : 'border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700'
+                }`}
+              >
+                <div className="space-y-1 pr-2">
+                  <div className="flex items-center space-x-2">
+                    <Monitor className="w-4 h-4 text-zinc-600 dark:text-zinc-400" />
+                    <span className="text-xs font-bold text-zinc-900 dark:text-zinc-100">
+                      {t.autoLaunchWindow}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-relaxed">
+                    {t.autoLaunchWindowDesc}
+                  </p>
+                </div>
+                {autoLaunch.mode === 'window' && (
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0 mt-1" />
+                )}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Секция: Тема оформления */}

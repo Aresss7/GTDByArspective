@@ -997,12 +997,12 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
                       onClick={() => handleStepAnswer('DEFER_TO_NEXT_ACTIONS')}
                       className="w-full py-4 px-6 rounded-full border-2 border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-200 font-semibold text-base flex items-center justify-center space-x-2 transition-all cursor-pointer focus:ring-4 focus:ring-zinc-400 outline-none"
                     >
-                      <span>{isEn ? 'Add to Next Actions' : 'Добавить в текущие действия'}</span>
+                      <span>{isEn ? 'Add to Next Actions' : 'Добавить в текущие задачи'}</span>
                     </button>
                     <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-2">
                       {isEn 
                         ? 'Select "Add to Next Actions" if this takes more than 2 minutes, or if you cannot do it right now.' 
-                        : 'Выберите «Добавить в текущие действия», если дело занимает больше 2 минут, или занимает 2 минуты, но вы не можете сделать его прямо сейчас.'}
+                        : 'Выберите «Добавить в текущие задачи», если дело занимает больше 2 минут, или занимает 2 минуты, но вы не можете сделать его прямо сейчас.'}
                     </p>
                   </div>
                 )}
@@ -1029,7 +1029,7 @@ export const ProcessingWizardModal: React.FC<ProcessingWizardModalProps> = ({
                       onClick={() => handleStepAnswer('DEFER_TO_NEXT_ACTIONS')}
                       className="w-full py-3 px-4 rounded-full border border-zinc-300 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 font-semibold text-xs transition-colors cursor-pointer focus:ring-4 focus:ring-zinc-400 outline-none"
                     >
-                      {isEn ? 'Could not complete now — move to Next Actions' : 'Не удалось сделать сейчас — перенести в текущие действия'}
+                      {isEn ? 'Could not complete now — move to Next Actions' : 'Не удалось сделать сейчас — перенести в текущие задачи'}
                     </button>
                   </div>
                 )}

@@ -4,7 +4,14 @@ import path from 'path';
 import { spawn } from 'child_process';
 import { BackupManager } from '../../storage/backup/backupManager';
 import { SyncServer } from '../sync/syncServer';
-import { getCloseAction, setCloseAction, WindowCloseAction } from '../tray';
+import {
+  getCloseAction,
+  setCloseAction,
+  getAutoLaunchSettings,
+  setAutoLaunchSettings,
+  WindowCloseAction,
+} from '../tray';
+import type { AutoLaunchSettings } from '../../shared/types';
 
 export function registerSystemIpc(): void {
   // Очистка устаревших файлов обновления из временной папки при запуске
@@ -369,6 +376,14 @@ WshShell.Run "cmd /c ping 127.0.0.1 -n 2 >nul & del """ & WScript.ScriptFullName
 
   ipcMain.handle('system:getWindowCloseAction', () => {
     return getCloseAction();
+  });
+
+  ipcMain.handle('system:setAutoLaunchSettings', (_, settings: AutoLaunchSettings) => {
+    return setAutoLaunchSettings(settings);
+  });
+
+  ipcMain.handle('system:getAutoLaunchSettings', () => {
+    return getAutoLaunchSettings();
   });
 }
 

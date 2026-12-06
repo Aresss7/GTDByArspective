@@ -25,8 +25,8 @@ interface RapidCaptureModalProps {
 }
 
 const DESTINATION_META: Record<TaskDestination, { label: string; shortLabel: string; icon: React.ComponentType<{ className?: string }> }> = {
-  inbox: { label: 'Корзина ГТД', shortLabel: 'Корзину', icon: Inbox },
-  next_actions: { label: 'Следующие действия', shortLabel: '«Следующие действия»', icon: CheckSquare },
+  inbox: { label: 'Корзина GTD', shortLabel: 'Корзину', icon: Inbox },
+  next_actions: { label: 'Текущие задачи', shortLabel: '«Текущие задачи»', icon: CheckSquare },
   calendar: { label: 'Календарь', shortLabel: '«Календарь»', icon: Calendar },
   waiting_for: { label: 'Ожидание', shortLabel: '«Ожидание»', icon: UserCheck },
   someday: { label: 'Когда-нибудь', shortLabel: '«Когда-нибудь»', icon: Clock },

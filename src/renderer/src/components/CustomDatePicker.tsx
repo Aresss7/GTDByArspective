@@ -11,6 +11,7 @@ interface CustomDatePickerProps {
   className?: string;
   required?: boolean;
   align?: 'left' | 'right' | 'auto';
+  inline?: boolean;
   language?: Language;
 }
 
@@ -35,6 +36,7 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
   className = '',
   required = false,
   align = 'auto',
+  inline = false,
   language,
 }) => {
   const currentLang = language || (typeof localStorage !== 'undefined' ? (localStorage.getItem('gtd-language') as Language) : 'ru') || 'ru';
@@ -75,13 +77,15 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
 
   // Обновляем viewDate и проверяем переполнение экрана при открытии
   useEffect(() => {
-    if (isOpen) {
+    if (isOpen || inline) {
       if (value) {
         setViewDate(parseDate(value));
       }
-      setDropdownAlignRight(computeAlignRight());
+      if (!inline) {
+        setDropdownAlignRight(computeAlignRight());
+      }
     }
-  }, [isOpen, value, align]);
+  }, [isOpen, inline, value, align]);
 
   const handleToggleOpen = () => {
     if (!isOpen) {
@@ -219,37 +223,45 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
   // Форматирование выбранного значения для отображения строго в формате ДД.ММ.ГГГГ
   const displayValue = value ? formatDateDDMMYYYY(value) : '';
 
+  const showCalendarPanel = inline || isOpen;
+
   return (
     <div className={`relative ${className}`} ref={containerRef}>
-      {/* Кнопка-инпут выбора даты */}
-      <div
-        onClick={handleToggleOpen}
-        className="w-full flex items-center justify-between px-3.5 py-2 rounded-2xl bg-zinc-100 dark:bg-[#222222] border border-zinc-200 dark:border-zinc-700 text-xs text-zinc-900 dark:text-zinc-100 cursor-pointer hover:border-zinc-400 dark:hover:border-zinc-500 transition-all select-none"
-      >
-        <div className="flex items-center space-x-2 truncate">
-          <CalendarIcon className="w-4 h-4 text-zinc-400 shrink-0" />
-          <span className={displayValue ? 'font-medium' : 'text-zinc-400'}>
-            {displayValue || resolvedPlaceholder}
-          </span>
+      {!inline && (
+        /* Кнопка-инпут выбора даты */
+        <div
+          onClick={handleToggleOpen}
+          className="w-full flex items-center justify-between px-3.5 py-2 rounded-2xl bg-zinc-100 dark:bg-[#222222] border border-zinc-200 dark:border-zinc-700 text-xs text-zinc-900 dark:text-zinc-100 cursor-pointer hover:border-zinc-400 dark:hover:border-zinc-500 transition-all select-none"
+        >
+          <div className="flex items-center space-x-2 truncate">
+            <CalendarIcon className="w-4 h-4 text-zinc-400 shrink-0" />
+            <span className={displayValue ? 'font-medium' : 'text-zinc-400'}>
+              {displayValue || resolvedPlaceholder}
+            </span>
+          </div>
+
+          {value && (
+            <button
+              type="button"
+              onClick={handleClear}
+              className="p-1 rounded-full text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors"
+              title={isEn ? 'Clear date' : 'Очистить дату'}
+            >
+              <X className="w-3 h-3" />
+            </button>
+          )}
         </div>
+      )}
 
-        {value && (
-          <button
-            type="button"
-            onClick={handleClear}
-            className="p-1 rounded-full text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors"
-            title={isEn ? 'Clear date' : 'Очистить дату'}
-          >
-            <X className="w-3 h-3" />
-          </button>
-        )}
-      </div>
-
-      {/* Всплывающий календарь в стиле Material 3 */}
-      {isOpen && (
-        <div className={`absolute z-50 mt-1.5 p-3.5 bg-white dark:bg-[#1f1f1f] border border-zinc-200 dark:border-zinc-700 rounded-3xl shadow-2xl w-72 select-none animate-fadeIn ${
-          dropdownAlignRight ? 'right-0' : 'left-0'
-        }`}>
+      {/* Всплывающий или встроенный календарь в стиле Material 3 */}
+      {showCalendarPanel && (
+        <div className={
+          inline
+            ? 'p-3.5 bg-zinc-50 dark:bg-[#191919] border border-zinc-200 dark:border-zinc-700 rounded-3xl w-full select-none'
+            : `absolute z-50 mt-1.5 p-3.5 bg-white dark:bg-[#1f1f1f] border border-zinc-200 dark:border-zinc-700 rounded-3xl shadow-2xl w-72 select-none animate-fadeIn ${
+                dropdownAlignRight ? 'right-0' : 'left-0'
+              }`
+        }>
           {/* Шапка календаря: Месяц/Год и стрелки */}
           <div className="flex items-center justify-between mb-3 px-1">
             <h4 className="text-xs font-bold text-zinc-900 dark:text-zinc-100">

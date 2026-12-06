@@ -14,7 +14,16 @@ import { registerSyncIpc } from './ipc/syncIpc';
 import { registerPreviewIpc } from './ipc/previewIpc';
 import { initNotificationService, stopNotificationService } from './notifications';
 import { SyncServer } from './sync/syncServer';
-import { createAppTray, loadCloseAction, getCloseAction, isAppQuitting, setAppQuitting } from './tray';
+import {
+  createAppTray,
+  loadCloseAction,
+  getCloseAction,
+  loadAutoLaunchSettings,
+  applyAutoLaunchLoginSettings,
+  shouldStartMinimizedToTray,
+  isAppQuitting,
+  setAppQuitting,
+} from './tray';
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -62,12 +71,13 @@ export function resolveAppIcon(): NativeImage | undefined {
   return undefined;
 }
 
-function createWindow() {
+function createWindow(startHidden: boolean = false) {
   const appIcon = resolveAppIcon();
 
   mainWindow = new BrowserWindow({
     title: 'Arspective GTD',
     icon: appIcon,
+    show: !startHidden,
     width: 1200,
     height: 800,
     minWidth: 980,
@@ -121,6 +131,11 @@ app.whenReady().then(() => {
 
   // Загружаем настройки приложения
   loadCloseAction();
+  const autoLaunchSettings = loadAutoLaunchSettings();
+  if (autoLaunchSettings.enabled) {
+    applyAutoLaunchLoginSettings(autoLaunchSettings);
+  }
+  const startHidden = shouldStartMinimizedToTray(process.argv);
 
   // Инициализация базы данных и запуск миграций
   initDatabase();
@@ -139,7 +154,7 @@ app.whenReady().then(() => {
     console.warn('[SyncServer] Auto-start warning:', err);
   });
 
-  createWindow();
+  createWindow(startHidden);
 
   if (mainWindow) {
     createAppTray(mainWindow);

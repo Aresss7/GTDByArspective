@@ -75,8 +75,8 @@ export const TaskContextMenu: React.FC<TaskContextMenuProps> = ({
   const y = Math.min(position.y, window.innerHeight - menuHeight - 10);
 
   const allDestinations: { id: TaskDestination; label: string; icon: any }[] = [
-    { id: 'next_actions', label: isEn ? 'Next Actions' : 'Текущие действия', icon: CheckSquare },
-    { id: 'inbox', label: isEn ? 'GTD Inbox' : 'Корзина ГТД', icon: Inbox },
+    { id: 'next_actions', label: isEn ? 'Next Actions' : 'Текущие задачи', icon: CheckSquare },
+    { id: 'inbox', label: isEn ? 'GTD Inbox' : 'Корзина GTD', icon: Inbox },
     { id: 'calendar', label: isEn ? 'Calendar (today)' : 'Календарь (на сегодня)', icon: Calendar },
     { id: 'waiting_for', label: isEn ? 'Delegated' : 'Делегированные', icon: UserCheck },
     { id: 'someday', label: isEn ? 'Someday / Maybe' : 'Когда-нибудь потом', icon: Clock },

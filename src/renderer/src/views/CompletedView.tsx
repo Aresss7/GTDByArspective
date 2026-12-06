@@ -125,9 +125,9 @@ export const CompletedView: React.FC<CompletedViewProps> = ({
   const getDestinationName = (destination: string) => {
     switch (destination) {
       case 'next_actions':
-        return isEn ? '«Next Actions»' : '«Текущие действия»';
+        return isEn ? '«Next Actions»' : '«Текущие задачи»';
       case 'inbox':
-        return isEn ? '«GTD Inbox»' : '«Корзина ГТД»';
+        return isEn ? '«GTD Inbox»' : '«Корзина GTD»';
       case 'calendar':
         return isEn ? '«Calendar»' : '«Календарь»';
       case 'waiting_for':
