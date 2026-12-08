@@ -1,17 +1,34 @@
-import { app, BrowserWindow, nativeImage, NativeImage } from 'electron';
+import { app, BrowserWindow, nativeImage, NativeImage, protocol } from 'electron';
 import path from 'path';
 import fs from 'fs';
 
 // Установка постоянного AppUserModelId сразу при запуске процесса для сохранения закрепления на панели задач Windows
 app.setAppUserModelId('com.arspective.gtd');
 
-import { initDatabase, closeDatabase } from '../storage/database';
+// Регистрация локального протокола для быстрого и безопасного чтения вложений заметок с диска
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'gtd-media',
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      corsEnabled: true,
+      stream: true,
+    },
+  },
+]);
+
+import { initDatabase, closeDatabase, getDatabase } from '../storage/database';
+import { AttachmentRepository } from '../storage/repositories/attachmentRepository';
+import { getImageFilePath, getThumbFilePath, isValidSha256 } from '../storage/attachments/attachmentStorage';
 import { registerTasksIpc } from './ipc/tasksIpc';
 import { registerProjectsIpc } from './ipc/projectsIpc';
 import { registerProcessingIpc } from './ipc/processingIpc';
 import { registerSystemIpc } from './ipc/systemIpc';
 import { registerSyncIpc } from './ipc/syncIpc';
 import { registerPreviewIpc } from './ipc/previewIpc';
+import { registerAttachmentsIpc } from './ipc/attachmentsIpc';
 import { initNotificationService, stopNotificationService } from './notifications';
 import { SyncServer } from './sync/syncServer';
 import {
@@ -140,6 +157,42 @@ app.whenReady().then(() => {
   // Инициализация базы данных и запуск миграций
   initDatabase();
 
+  // Обслуживание приватного хранилища изображений (очистка старых неиспользуемых файлов > 1 мин)
+  try {
+    new AttachmentRepository(getDatabase()).cleanupUnusedAttachments(60 * 1000);
+  } catch (err) {
+    console.warn('[Attachments] Startup cleanup warning:', err);
+  }
+
+  // Обработчик кастомного протокола gtd-media://attachment/(thumb|full)/<sha256>
+  protocol.handle('gtd-media', async (request) => {
+    try {
+      const parsed = new URL(request.url);
+      const parts = [parsed.hostname, ...parsed.pathname.split('/')].filter(Boolean);
+      const variant = parts.includes('thumb') ? 'thumb' : 'full';
+      const sha = (parts[parts.length - 1] || '').toLowerCase();
+      if (!isValidSha256(sha)) {
+        return new Response('Invalid attachment hash', { status: 400 });
+      }
+      const thumbPath = getThumbFilePath(sha);
+      const fullPath = getImageFilePath(sha);
+      const targetPath = variant === 'thumb' && fs.existsSync(thumbPath) ? thumbPath : fullPath;
+      if (!fs.existsSync(targetPath)) {
+        return new Response('Not Found', { status: 404 });
+      }
+      const data = await fs.promises.readFile(targetPath);
+      return new Response(new Uint8Array(data), {
+        status: 200,
+        headers: {
+          'Content-Type': 'image/webp',
+          'Cache-Control': 'public, max-age=31536000, immutable',
+        },
+      });
+    } catch {
+      return new Response('Not Found', { status: 404 });
+    }
+  });
+
   // Регистрация защищенных IPC обработчиков
   registerTasksIpc();
   registerProjectsIpc();
@@ -147,6 +200,7 @@ app.whenReady().then(() => {
   registerSystemIpc();
   registerSyncIpc();
   registerPreviewIpc();
+  registerAttachmentsIpc();
   initNotificationService();
 
   // Запуск локального сервера синхронизации в домашней сети

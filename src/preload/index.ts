@@ -123,6 +123,32 @@ const api: GtdApi = {
     ipcRenderer.invoke('system:setAutoLaunchSettings', settings),
   getAutoLaunchSettings: () =>
     ipcRenderer.invoke('system:getAutoLaunchSettings'),
+
+  // Attachments (Note Images)
+  pickImageFiles: () =>
+    ipcRenderer.invoke('attachments:pickFiles'),
+  readClipboardImage: () =>
+    ipcRenderer.invoke('attachments:readClipboard'),
+  saveOptimizedAttachment: (payload: {
+    fullWebp: Uint8Array;
+    thumbWebp?: Uint8Array;
+    width: number;
+    height: number;
+    mimeType?: string;
+  }) =>
+    ipcRenderer.invoke('attachments:saveOptimized', payload),
+  saveThumbnailCache: (sha256: string, thumbWebp: Uint8Array) =>
+    ipcRenderer.invoke('attachments:saveThumb', sha256, thumbWebp),
+  getAttachmentById: (id: string) =>
+    ipcRenderer.invoke('attachments:getById', id),
+  getAttachmentGallery: () =>
+    ipcRenderer.invoke('attachments:getGallery'),
+  getAttachmentStorageStats: () =>
+    ipcRenderer.invoke('attachments:getStorageStats'),
+  clearAttachmentCache: () =>
+    ipcRenderer.invoke('attachments:clearCache'),
+  cleanupUnusedAttachments: (minAgeMs?: number) =>
+    ipcRenderer.invoke('attachments:cleanupUnused', minAgeMs),
 };
 
 contextBridge.exposeInMainWorld('gtdApi', api);

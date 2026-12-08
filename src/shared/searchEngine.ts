@@ -197,7 +197,10 @@ function addDateVariants(dateStr: string | null | undefined, parts: string[]): v
 export function getSearchableText(item: SearchableItem): string {
   const parts: string[] = [];
   if (item.title) parts.push(item.title);
-  if (item.notes) parts.push(item.notes);
+  if (item.notes) {
+    const plainNotes = item.notes.replace(/<img\b[^>]*>/gi, ' ').trim();
+    if (plainNotes) parts.push(plainNotes);
+  }
   if (item.description) parts.push(item.description);
   if (item.project_title) parts.push(item.project_title);
   if (item.project_name) parts.push(item.project_name);

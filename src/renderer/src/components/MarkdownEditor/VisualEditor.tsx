@@ -17,8 +17,16 @@ import { NoteContextMenu } from './NoteContextMenu';
 import { LinkModal } from './LinkModal';
 import { LinkPreviewCard } from './LinkPreviewCard';
 import { ChildPagesBlock } from '../ChildPagesBlock';
+import { NoteImageExtension } from './NoteImageExtension';
+import { ImageLightboxModal, LightboxImageTarget } from '../ImageLightboxModal';
 import { extractLinkUrls } from './urlExtractor';
-import { Task } from '@shared/types';
+import {
+  collectImageFilesFromDataTransfer,
+  formatAttachmentError,
+  processImageFilesBatch,
+} from '../../utils/noteImageHelpers';
+import { processAndSaveImageFile } from '../../utils/imageOptimizer';
+import { Task, NoteAttachment } from '@shared/types';
 import { Language } from '../../i18n/translations';
 import { useToast } from '../ToastNotification';
 
@@ -371,6 +379,7 @@ export interface VisualEditorRef {
   undo: () => void;
   redo: () => void;
   insertPageLink: (pageId: string, title: string, pos?: number, range?: { from: number; to: number }) => void;
+  insertAttachments: (attachments: NoteAttachment[], pos?: number) => void;
 }
 
 interface VisualEditorProps {
@@ -387,6 +396,7 @@ interface VisualEditorProps {
   onRequestCreatePageAtPos?: (pos: number, selectedText?: string, range?: { from: number; to: number }) => void;
   onCreateChildPage?: () => void;
   onPageContextMenu?: (e: React.MouseEvent, page: Task) => void;
+  onProcessingImageChange?: (processing: boolean) => void;
 }
 
 export const VisualEditor = forwardRef<VisualEditorRef, VisualEditorProps>(({
@@ -403,6 +413,7 @@ export const VisualEditor = forwardRef<VisualEditorRef, VisualEditorProps>(({
   onRequestCreatePageAtPos,
   onCreateChildPage,
   onPageContextMenu,
+  onProcessingImageChange,
 }, ref) => {
   const currentLang = language || (typeof localStorage !== 'undefined' ? (localStorage.getItem('gtd-language') as Language) : 'ru') || 'ru';
   const isEn = currentLang === 'en';
@@ -426,10 +437,42 @@ export const VisualEditor = forwardRef<VisualEditorRef, VisualEditorProps>(({
     initialUrl: '',
     initialText: '',
   });
+  const [lightboxImage, setLightboxImage] = useState<LightboxImageTarget | null>(null);
+  const lightboxCallbackRef = useRef<(target: LightboxImageTarget) => void>((target) => {
+    setLightboxImage(target);
+  });
+  lightboxCallbackRef.current = (target) => setLightboxImage(target);
 
   const [discoveredUrls, setDiscoveredUrls] = useState<string[]>(() => {
     return extractLinkUrls(initialMarkdown);
   });
+
+  const insertSavedAttachmentsIntoEditor = (
+    targetEditor: any,
+    attachments: NoteAttachment[],
+    pos?: number
+  ) => {
+    if (!targetEditor || targetEditor.isDestroyed || attachments.length === 0) return;
+    const nodes = attachments.map((att) => ({
+      type: 'noteImage',
+      attrs: {
+        attachmentId: att.id,
+        sha256: att.sha256,
+        width: null,
+        aspectRatio: att.aspect_ratio || null,
+        alt: 'image',
+      },
+    }));
+
+    if (typeof pos === 'number') {
+      const safePos = Math.max(0, Math.min(pos, targetEditor.state.doc.content.size));
+      targetEditor.chain().focus().insertContentAt(safePos, nodes).run();
+    } else {
+      targetEditor.chain().focus().insertContent(nodes).run();
+    }
+  };
+
+  const editorInstanceRef = useRef<any>(null);
 
   const editor = useEditor({
     extensions: [
@@ -466,6 +509,10 @@ export const VisualEditor = forwardRef<VisualEditorRef, VisualEditorProps>(({
       }),
       CustomCodeBlock,
       CustomHardBreak,
+      NoteImageExtension.configure({
+        language: currentLang,
+        onOpenLightbox: (target) => lightboxCallbackRef.current(target),
+      }),
       Underline,
       TextColor,
       TextHighlight,
@@ -565,6 +612,86 @@ export const VisualEditor = forwardRef<VisualEditorRef, VisualEditorProps>(({
 
         return false;
       },
+      handleDrop: (view, event, _slice, moved) => {
+        if (moved) return false;
+        const { imageFiles, hasAnyFiles } = collectImageFilesFromDataTransfer(event.dataTransfer);
+        if (!hasAnyFiles) return false;
+
+        event.preventDefault();
+        if (imageFiles.length === 0) {
+          showToast(formatAttachmentError(new Error('UNSUPPORTED_IMAGE_FORMAT'), currentLang), 'error');
+          return true;
+        }
+
+        const coords = view.posAtCoords({ left: event.clientX, top: event.clientY });
+        const dropPos = coords ? coords.pos : undefined;
+
+        (async () => {
+          onProcessingImageChange?.(true);
+          try {
+            const { saved, errors } = await processImageFilesBatch(imageFiles, currentLang);
+            if (saved.length > 0) {
+              insertSavedAttachmentsIntoEditor(editorInstanceRef.current, saved, dropPos);
+            }
+            if (errors.length > 0) {
+              showToast(errors[0], 'error');
+            }
+          } finally {
+            onProcessingImageChange?.(false);
+          }
+        })();
+        return true;
+      },
+      handlePaste: (_view, event) => {
+        const dt = event.clipboardData;
+        if (!dt) return false;
+        const { imageFiles } = collectImageFilesFromDataTransfer(dt);
+        const plainText = dt.getData('text/plain') || '';
+        const hasFilesType = Boolean(dt.types && Array.from(dt.types).includes('Files'));
+
+        if (imageFiles.length > 0 && !plainText.trim()) {
+          event.preventDefault();
+          (async () => {
+            onProcessingImageChange?.(true);
+            try {
+              const { saved, errors } = await processImageFilesBatch(imageFiles, currentLang);
+              if (saved.length > 0) {
+                insertSavedAttachmentsIntoEditor(editorInstanceRef.current, saved);
+              }
+              if (errors.length > 0) {
+                showToast(errors[0], 'error');
+              }
+            } finally {
+              onProcessingImageChange?.(false);
+            }
+          })();
+          return true;
+        }
+
+        // Ctrl+V после копирования файла изображения в Проводнике Windows
+        if (imageFiles.length === 0 && !plainText.trim() && hasFilesType && window.gtdApi?.readClipboardImage) {
+          event.preventDefault();
+          (async () => {
+            onProcessingImageChange?.(true);
+            try {
+              const clipFile = await window.gtdApi.readClipboardImage!();
+              if (!clipFile) {
+                showToast(formatAttachmentError(new Error('UNSUPPORTED_IMAGE_FORMAT'), currentLang), 'error');
+                return;
+              }
+              const res = await processAndSaveImageFile(clipFile);
+              insertSavedAttachmentsIntoEditor(editorInstanceRef.current, [res.attachment]);
+            } catch (err) {
+              showToast(formatAttachmentError(err, currentLang), 'error');
+            } finally {
+              onProcessingImageChange?.(false);
+            }
+          })();
+          return true;
+        }
+
+        return false;
+      },
       handleDOMEvents: {
         contextmenu: (view, event) => {
           event.preventDefault();
@@ -655,6 +782,8 @@ export const VisualEditor = forwardRef<VisualEditorRef, VisualEditorProps>(({
       setDiscoveredUrls((prev) => (prev.length === fresh.length && prev.every((u, i) => u === fresh[i]) ? prev : fresh));
     },
   });
+
+  editorInstanceRef.current = editor;
 
   // Синхронизация списка ссылок при изменении входного markdown или загрузке редактора
   useEffect(() => {
@@ -748,6 +877,9 @@ export const VisualEditor = forwardRef<VisualEditorRef, VisualEditorProps>(({
       // @ts-ignore
       const md = editor.storage.markdown?.getMarkdown() ?? '';
       onChange(md);
+    },
+    insertAttachments: (attachments: NoteAttachment[], pos?: number) => {
+      insertSavedAttachmentsIntoEditor(editor, attachments, pos);
     },
   }));
 
@@ -957,6 +1089,12 @@ export const VisualEditor = forwardRef<VisualEditorRef, VisualEditorProps>(({
         onSave={handleSaveLink}
         onRemove={editor.isActive('link') ? handleRemoveLink : undefined}
         language={language}
+      />
+
+      <ImageLightboxModal
+        image={lightboxImage}
+        onClose={() => setLightboxImage(null)}
+        language={currentLang}
       />
     </div>
   );

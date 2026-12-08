@@ -1,8 +1,11 @@
 import React, { useState, useRef, useEffect, forwardRef, useImperativeHandle } from 'react';
-import { Eye, Code2, Copy, Check, Save, Maximize2, Minimize2 } from 'lucide-react';
+import { Eye, Code2, Maximize2, Minimize2, ImagePlus, FolderOpen, ClipboardPaste, Loader2 } from 'lucide-react';
 import { VisualEditor, VisualEditorRef } from './VisualEditor';
 import { SourceEditor, SourceEditorRef } from './SourceEditor';
-import { Task } from '@shared/types';
+import { processAndSaveImageFile } from '../../utils/imageOptimizer';
+import { formatAttachmentError, processImageFilesBatch } from '../../utils/noteImageHelpers';
+import { useToast } from '../ToastNotification';
+import { Task, NoteAttachment } from '@shared/types';
 import { Language } from '../../i18n/translations';
 
 export interface MarkdownNoteEditorRef {
@@ -58,9 +61,13 @@ export const MarkdownNoteEditor = forwardRef<MarkdownNoteEditorRef, MarkdownNote
 }, ref) => {
   const currentLang = language || (typeof localStorage !== 'undefined' ? (localStorage.getItem('gtd-language') as Language) : 'ru') || 'ru';
   const isEn = currentLang === 'en';
+  const { showToast } = useToast();
   // Always start in visual mode when opening a note
   const [mode, setMode] = useState<'visual' | 'source'>('visual');
   const [content, setContent] = useState(value);
+  const [isImageMenuOpen, setIsImageMenuOpen] = useState(false);
+  const [isProcessingImage, setIsProcessingImage] = useState(false);
+  const imageMenuRef = useRef<HTMLDivElement>(null);
   const [zoomScale, setZoomScale] = useState<number>(() => {
     if (typeof localStorage === 'undefined') return 1;
     const saved = Number(localStorage.getItem(NOTE_ZOOM_STORAGE_KEY));
@@ -172,41 +179,159 @@ export const MarkdownNoteEditor = forwardRef<MarkdownNoteEditorRef, MarkdownNote
     onChange(newVal);
   };
 
+  useEffect(() => {
+    if (!isImageMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (imageMenuRef.current && !imageMenuRef.current.contains(e.target as Node)) {
+        setIsImageMenuOpen(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsImageMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, [isImageMenuOpen]);
+
+  const insertSavedIntoActiveEditor = (saved: NoteAttachment[]) => {
+    if (saved.length === 0) return;
+    if (mode === 'visual') {
+      visualEditorRef.current?.insertAttachments(saved);
+    } else {
+      sourceEditorRef.current?.insertAttachments(saved);
+    }
+  };
+
+  const handlePickImageFiles = async () => {
+    setIsImageMenuOpen(false);
+    if (!window.gtdApi?.pickImageFiles) return;
+    setIsProcessingImage(true);
+    try {
+      const picked = await window.gtdApi.pickImageFiles();
+      if (!picked || picked.length === 0) return;
+      const { saved, errors } = await processImageFilesBatch(picked, currentLang);
+      insertSavedIntoActiveEditor(saved);
+      if (errors.length > 0) {
+        showToast(errors[0], 'error');
+      }
+    } catch (err) {
+      showToast(formatAttachmentError(err, currentLang), 'error');
+    } finally {
+      setIsProcessingImage(false);
+    }
+  };
+
+  const handlePasteClipboardImage = async () => {
+    setIsImageMenuOpen(false);
+    if (!window.gtdApi?.readClipboardImage) return;
+    setIsProcessingImage(true);
+    try {
+      const clipFile = await window.gtdApi.readClipboardImage();
+      if (!clipFile) {
+        showToast(
+          isEn ? 'No image found in clipboard.' : 'В буфере обмена нет изображения.',
+          'info'
+        );
+        return;
+      }
+      const res = await processAndSaveImageFile(clipFile);
+      insertSavedIntoActiveEditor([res.attachment]);
+    } catch (err) {
+      showToast(formatAttachmentError(err, currentLang), 'error');
+    } finally {
+      setIsProcessingImage(false);
+    }
+  };
+
   const zoomPercent = Math.round(zoomScale * 100);
 
   return (
     <div ref={editorRootRef} className="space-y-3 w-full">
       {/* Mode Switcher & Stats Header (скрывается в полноэкранном режиме) */}
       {!isFullscreen && (
-        <div className="flex items-center justify-between">
-          <div className="flex items-center space-x-1 p-1 bg-zinc-100 dark:bg-[#222222] rounded-xl border border-zinc-200 dark:border-zinc-800">
-            <button
-              type="button"
-              onClick={() => handleSwitchMode('visual')}
-              className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                mode === 'visual'
-                  ? 'bg-white dark:bg-[#191919] text-zinc-900 dark:text-zinc-100 shadow-xs'
-                  : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-300'
-              }`}
-              title={isEn ? 'Visual mode (WYSIWYG)' : 'Обычный визуальный режим (WYSIWYG)'}
-            >
-              <Eye className="w-3.5 h-3.5" />
-              <span>{isEn ? 'Visual' : 'Визуальный'}</span>
-            </button>
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center space-x-2">
+            <div className="flex items-center space-x-1 p-1 bg-zinc-100 dark:bg-[#222222] rounded-xl border border-zinc-200 dark:border-zinc-800">
+              <button
+                type="button"
+                onClick={() => handleSwitchMode('visual')}
+                className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                  mode === 'visual'
+                    ? 'bg-white dark:bg-[#191919] text-zinc-900 dark:text-zinc-100 shadow-xs'
+                    : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-300'
+                }`}
+                title={isEn ? 'Visual mode (WYSIWYG)' : 'Обычный визуальный режим (WYSIWYG)'}
+              >
+                <Eye className="w-3.5 h-3.5" />
+                <span>{isEn ? 'Visual' : 'Визуальный'}</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => handleSwitchMode('source')}
-              className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                mode === 'source'
-                  ? 'bg-white dark:bg-[#191919] text-zinc-900 dark:text-zinc-100 shadow-xs'
-                  : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-300'
-              }`}
-              title={isEn ? 'Markdown mode (source code)' : 'Markdown режим (исходный код)'}
-            >
-              <Code2 className="w-3.5 h-3.5" />
-              <span>Markdown</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => handleSwitchMode('source')}
+                className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                  mode === 'source'
+                    ? 'bg-white dark:bg-[#191919] text-zinc-900 dark:text-zinc-100 shadow-xs'
+                    : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-300'
+                }`}
+                title={isEn ? 'Markdown mode (source code)' : 'Markdown режим (исходный код)'}
+              >
+                <Code2 className="w-3.5 h-3.5" />
+                <span>Markdown</span>
+              </button>
+            </div>
+
+            {/* Кнопка добавления изображения с мини-меню */}
+            <div ref={imageMenuRef} className="relative">
+              <button
+                type="button"
+                disabled={isProcessingImage}
+                onClick={() => setIsImageMenuOpen((v) => !v)}
+                className={`flex items-center space-x-1.5 px-2.5 py-2 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
+                  isImageMenuOpen
+                    ? 'bg-white dark:bg-[#282828] border-zinc-300 dark:border-zinc-600 text-zinc-900 dark:text-zinc-100 shadow-xs'
+                    : 'bg-zinc-100 dark:bg-[#222222] border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white'
+                } disabled:opacity-60`}
+                title={isEn ? 'Add image' : 'Добавить изображение'}
+              >
+                {isProcessingImage ? (
+                  <Loader2 className="w-4 h-4 animate-spin text-emerald-500" />
+                ) : (
+                  <ImagePlus className="w-4 h-4" />
+                )}
+              </button>
+
+              {isImageMenuOpen && (
+                <div className="absolute left-0 top-full mt-1.5 w-60 rounded-xl bg-white dark:bg-[#222222] border border-zinc-200 dark:border-zinc-700 shadow-xl py-1 z-40 animate-fadeIn">
+                  <button
+                    type="button"
+                    onClick={handlePickImageFiles}
+                    className="w-full px-3.5 py-2 flex items-center space-x-2.5 text-left text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-[#2c2c2c] transition-colors cursor-pointer"
+                  >
+                    <FolderOpen className="w-4 h-4 text-zinc-500 shrink-0" />
+                    <span>{isEn ? 'Choose image' : 'Выбрать изображение'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handlePasteClipboardImage}
+                    className="w-full px-3.5 py-2 flex items-center space-x-2.5 text-left text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-[#2c2c2c] transition-colors cursor-pointer"
+                  >
+                    <ClipboardPaste className="w-4 h-4 text-zinc-500 shrink-0" />
+                    <span>{isEn ? 'Paste from clipboard' : 'Вставить из буфера обмена'}</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {isProcessingImage && (
+              <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
+                {isEn ? 'Optimizing image...' : 'Обработка изображения...'}
+              </span>
+            )}
           </div>
 
           <div className="flex items-center space-x-3">
@@ -272,6 +397,7 @@ export const MarkdownNoteEditor = forwardRef<MarkdownNoteEditorRef, MarkdownNote
             onRequestCreatePageAtPos={onRequestCreatePageAtPos}
             onCreateChildPage={onCreateChildPage}
             onPageContextMenu={onPageContextMenu}
+            onProcessingImageChange={setIsProcessingImage}
           />
         ) : (
           <SourceEditor
@@ -290,6 +416,7 @@ export const MarkdownNoteEditor = forwardRef<MarkdownNoteEditorRef, MarkdownNote
             onRequestCreatePageAtPos={onRequestCreatePageAtPos}
             onCreateChildPage={onCreateChildPage}
             onPageContextMenu={onPageContextMenu}
+            onProcessingImageChange={setIsProcessingImage}
           />
         )}
       </div>

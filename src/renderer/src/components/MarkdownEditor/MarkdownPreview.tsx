@@ -227,6 +227,16 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
 
         if (!lineCleaned) return null;
 
+        // Изображение-вложение <img ... />
+        if (/^<img\b[^>]*>/i.test(lineCleaned)) {
+          return (
+            <div key={idx} className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-md bg-zinc-200/70 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 text-[10px] font-medium">
+              <span>🖼</span>
+              <span>Изображение</span>
+            </div>
+          );
+        }
+
         // Чекбоксы: - [ ] или - [x]
         const checkedBoxMatch = lineCleaned.match(/^-\s*\[([ xX])\]\s*(.*)$/);
         if (checkedBoxMatch) {

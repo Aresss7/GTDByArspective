@@ -26,12 +26,23 @@ import {
   Database,
   Upload,
   FileDown,
-  FileUp
+  FileUp,
+  HardDrive,
+  Trash2,
+  AlertTriangle
 } from 'lucide-react';
 import { Language, translations } from '../i18n/translations';
 import { useToast } from '../components/ToastNotification';
 import { CustomTimePicker } from '../components/CustomTimePicker';
-import { WindowCloseAction, InboxReminderFrequency, AutoLaunchMode, AutoLaunchSettings } from '@shared/types';
+import {
+  WindowCloseAction,
+  InboxReminderFrequency,
+  AutoLaunchMode,
+  AutoLaunchSettings,
+  AttachmentStorageStats,
+} from '@shared/types';
+import { formatBytes } from '../utils/noteImageHelpers';
+import { invalidateAttachmentMemoryCache } from '../utils/imageCache';
 
 export type DefaultCaptureTabSetting = 'inbox' | 'current_menu';
 export type ThemeMode = 'system' | 'light' | 'dark';
@@ -154,6 +165,37 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [appVersion, setAppVersion] = useState<string>('1.7.5');
   const [exporting, setExporting] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [storageStats, setStorageStats] = useState<AttachmentStorageStats | null>(null);
+  const [clearingCache, setClearingCache] = useState(false);
+
+  const loadStorageStats = async () => {
+    if (!window.gtdApi?.getAttachmentStorageStats) return;
+    try {
+      const stats = await window.gtdApi.getAttachmentStorageStats();
+      setStorageStats(stats);
+    } catch (err) {
+      console.error('Failed to load attachment storage stats:', err);
+    }
+  };
+
+  useEffect(() => {
+    loadStorageStats();
+  }, []);
+
+  const handleClearAttachmentCache = async () => {
+    if (!window.gtdApi?.clearAttachmentCache || clearingCache) return;
+    setClearingCache(true);
+    try {
+      await window.gtdApi.clearAttachmentCache();
+      invalidateAttachmentMemoryCache();
+      await loadStorageStats();
+      showToast(t.storageCacheCleared, 'success');
+    } catch (err) {
+      console.error('Failed to clear attachment cache:', err);
+    } finally {
+      setClearingCache(false);
+    }
+  };
 
   const [autoLaunch, setAutoLaunch] = useState<AutoLaunchSettings>(() => {
     if (typeof localStorage === 'undefined') return { enabled: false, mode: 'tray' };
@@ -419,6 +461,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     try {
       const res = await window.gtdApi.importData();
       if (res.success) {
+        invalidateAttachmentMemoryCache();
+        await loadStorageStats();
         showToast(t.importSuccess, 'success');
       } else if (!res.canceled) {
         showToast(res.error || t.importError, 'error');
@@ -1133,6 +1177,65 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </button>
           </div>
         </div>
+      </div>
+
+      {/* Секция: Хранилище изображений заметок */}
+      <div className="bg-white dark:bg-[#1f1f1f] border border-zinc-200 dark:border-zinc-800 rounded-3xl p-6 shadow-xs space-y-4">
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div>
+            <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100 flex items-center space-x-2">
+              <HardDrive className="w-4 h-4 text-violet-500" />
+              <span>{t.storageSection}</span>
+            </h3>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+              {t.storageSubtitle}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleClearAttachmentCache}
+            disabled={clearingCache || !storageStats || storageStats.cacheBytes === 0}
+            className="flex items-center space-x-2 px-4 py-2 rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-[#262626] hover:bg-zinc-100 dark:hover:bg-[#303030] text-zinc-800 dark:text-zinc-200 text-xs font-bold transition-all cursor-pointer shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {clearingCache ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Trash2 className="w-3.5 h-3.5 text-zinc-500" />
+            )}
+            <span>{t.storageClearCacheBtn}</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+          <div className="p-3.5 rounded-2xl bg-zinc-50 dark:bg-zinc-850/50 border border-zinc-200/80 dark:border-zinc-800">
+            <div className="text-[11px] text-zinc-500 dark:text-zinc-400">{t.storageImagesCount}</div>
+            <div className="text-base font-bold text-zinc-900 dark:text-zinc-100 mt-0.5">
+              {storageStats ? storageStats.imagesCount : '—'}
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-2xl bg-zinc-50 dark:bg-zinc-850/50 border border-zinc-200/80 dark:border-zinc-800">
+            <div className="text-[11px] text-zinc-500 dark:text-zinc-400">{t.storageImagesSize}</div>
+            <div className="text-base font-bold text-zinc-900 dark:text-zinc-100 mt-0.5">
+              {storageStats ? formatBytes(storageStats.imagesBytes, language) : '—'}
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-2xl bg-zinc-50 dark:bg-zinc-850/50 border border-zinc-200/80 dark:border-zinc-800">
+            <div className="text-[11px] text-zinc-500 dark:text-zinc-400">{t.storageCacheSize}</div>
+            <div className="text-base font-bold text-zinc-900 dark:text-zinc-100 mt-0.5">
+              {storageStats ? formatBytes(storageStats.cacheBytes, language) : '—'}
+            </div>
+          </div>
+        </div>
+
+        {storageStats?.isLargeStorage && (
+          <div className="flex items-start space-x-2.5 p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/70 text-xs text-amber-800 dark:text-amber-300">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-500" />
+            <span>{t.storageLargeWarning}</span>
+          </div>
+        )}
       </div>
 
       {/* Секция: Обновления с GitHub */}

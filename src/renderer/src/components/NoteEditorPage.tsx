@@ -29,6 +29,8 @@ import { MarkdownNoteEditor, MarkdownNoteEditorRef } from './MarkdownEditor';
 import { Language, translations } from '../i18n/translations';
 import { getNoteSubtreeIds } from '../utils/projectMaterials';
 import { buildNoteSaveUpdates } from '../utils/noteSorting';
+import { stripNoteImageTagsForCopy } from '../utils/noteImageHelpers';
+import { invalidateAttachmentMemoryCache } from '../utils/imageCache';
 import { useToast } from './ToastNotification';
 
 export interface BreadcrumbRootItem {
@@ -165,9 +167,13 @@ export const NoteEditorPage: React.FC<NoteEditorPageProps> = ({
         if (window.gtdApi) {
           window.gtdApi
             .updateTask(curNote.id, buildNoteSaveUpdates(curNote, curTitle, curContent))
+            .then(() => window.gtdApi?.cleanupUnusedAttachments?.(0))
             .catch(console.error);
         }
+      } else {
+        window.gtdApi?.cleanupUnusedAttachments?.(0)?.catch(() => {});
       }
+      invalidateAttachmentMemoryCache();
     };
   }, [autoSaveNotesOnExit]);
 
@@ -302,11 +308,14 @@ export const NoteEditorPage: React.FC<NoteEditorPageProps> = ({
     if (shouldSave && window.gtdApi) {
       try {
         await window.gtdApi.updateTask(note.id, buildNoteSaveUpdates(note, titleToSave, contentToSave));
+        await window.gtdApi.cleanupUnusedAttachments?.(0);
         showToast(isEn ? 'Note saved' : 'Заметка сохранена', 'success');
         await onTaskUpdated();
       } catch (e) {
         console.error('Failed to auto-save note on exit:', e);
       }
+    } else {
+      window.gtdApi?.cleanupUnusedAttachments?.(0)?.catch(() => {});
     }
   };
 
@@ -314,6 +323,7 @@ export const NoteEditorPage: React.FC<NoteEditorPageProps> = ({
     setIsDiscardConfirmOpen(false);
     setIsFullscreen(false);
     skipUnmountSaveRef.current = true;
+    window.gtdApi?.cleanupUnusedAttachments?.(0)?.catch(() => {});
     onBack();
   };
 
@@ -332,7 +342,8 @@ export const NoteEditorPage: React.FC<NoteEditorPageProps> = ({
   };
 
   const handleCopyNote = async () => {
-    const contentToCopy = editorRef.current?.getMarkdown?.() ?? draftContent;
+    const rawContent = editorRef.current?.getMarkdown?.() ?? draftContent;
+    const contentToCopy = stripNoteImageTagsForCopy(rawContent, language);
     const textToCopy = `${draftTitle}\n\n${contentToCopy}`.trim();
     if (navigator.clipboard && textToCopy) {
       await navigator.clipboard.writeText(textToCopy);

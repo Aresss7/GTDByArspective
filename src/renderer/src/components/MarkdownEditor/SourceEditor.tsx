@@ -4,7 +4,14 @@ import { LinkModal } from './LinkModal';
 import { LinkPreviewCard } from './LinkPreviewCard';
 import { ChildPagesBlock } from '../ChildPagesBlock';
 import { extractLinkUrls } from './urlExtractor';
-import { Task } from '@shared/types';
+import {
+  buildNoteImageMarkdownTag,
+  collectImageFilesFromDataTransfer,
+  formatAttachmentError,
+  processImageFilesBatch,
+} from '../../utils/noteImageHelpers';
+import { processAndSaveImageFile } from '../../utils/imageOptimizer';
+import { Task, NoteAttachment } from '@shared/types';
 import { Language } from '../../i18n/translations';
 import { useToast } from '../ToastNotification';
 
@@ -16,6 +23,7 @@ export interface SourceEditorRef {
   undo: () => void;
   redo: () => void;
   insertPageLink: (pageId: string, title: string, pos?: number, range?: { from: number; to: number }) => void;
+  insertAttachments: (attachments: NoteAttachment[], pos?: number) => void;
 }
 
 interface SourceEditorProps {
@@ -33,6 +41,7 @@ interface SourceEditorProps {
   onRequestCreatePageAtPos?: (pos: number, selectedText?: string, range?: { from: number; to: number }) => void;
   onCreateChildPage?: () => void;
   onPageContextMenu?: (e: React.MouseEvent, page: Task) => void;
+  onProcessingImageChange?: (processing: boolean) => void;
 }
 
 export const SourceEditor = forwardRef<SourceEditorRef, SourceEditorProps>(({
@@ -50,6 +59,7 @@ export const SourceEditor = forwardRef<SourceEditorRef, SourceEditorProps>(({
   onRequestCreatePageAtPos,
   onCreateChildPage,
   onPageContextMenu,
+  onProcessingImageChange,
 }, ref) => {
   const currentLang = language || (typeof localStorage !== 'undefined' ? (localStorage.getItem('gtd-language') as Language) : 'ru') || 'ru';
   const isEn = currentLang === 'en';
@@ -107,6 +117,23 @@ export const SourceEditor = forwardRef<SourceEditorRef, SourceEditorProps>(({
         nextCursor = insertIndex + linkText.length;
       }
       onChange(nextVal);
+      setTimeout(() => {
+        el.focus();
+        el.setSelectionRange(nextCursor, nextCursor);
+      }, 0);
+    },
+    insertAttachments: (attachments: NoteAttachment[], pos?: number) => {
+      const el = textareaRef.current;
+      if (!el || attachments.length === 0) return;
+      const currentVal = el.value ?? value;
+      const insertIndex = typeof pos === 'number' ? pos : el.selectionStart;
+      const tags = attachments.map((att) => buildNoteImageMarkdownTag(att)).join('\n\n');
+      const prefix = insertIndex > 0 && !currentVal.slice(0, insertIndex).endsWith('\n') ? '\n\n' : '';
+      const suffix = insertIndex < currentVal.length && !currentVal.slice(insertIndex).startsWith('\n') ? '\n\n' : '\n';
+      const insertion = `${prefix}${tags}${suffix}`;
+      const nextVal = currentVal.slice(0, insertIndex) + insertion + currentVal.slice(insertIndex);
+      onChange(nextVal);
+      const nextCursor = insertIndex + insertion.length;
       setTimeout(() => {
         el.focus();
         el.setSelectionRange(nextCursor, nextCursor);
@@ -417,6 +444,81 @@ export const SourceEditor = forwardRef<SourceEditorRef, SourceEditorProps>(({
     }
   }, [value, isFullscreen, zoomScale]);
 
+  const insertAttachmentsIntoSource = (attachments: NoteAttachment[]) => {
+    const el = textareaRef.current;
+    if (!el || attachments.length === 0) return;
+    const currentVal = el.value ?? value;
+    const insertIndex = el.selectionStart || 0;
+    const tags = attachments.map((att) => buildNoteImageMarkdownTag(att)).join('\n\n');
+    const prefix = insertIndex > 0 && !currentVal.slice(0, insertIndex).endsWith('\n') ? '\n\n' : '';
+    const suffix = insertIndex < currentVal.length && !currentVal.slice(insertIndex).startsWith('\n') ? '\n\n' : '\n';
+    const insertion = `${prefix}${tags}${suffix}`;
+    const nextVal = currentVal.slice(0, insertIndex) + insertion + currentVal.slice(insertIndex);
+    onChange(nextVal);
+    const nextCursor = insertIndex + insertion.length;
+    setTimeout(() => {
+      el.focus();
+      el.setSelectionRange(nextCursor, nextCursor);
+    }, 0);
+  };
+
+  const handleSourceDrop = async (e: React.DragEvent<HTMLTextAreaElement>) => {
+    const { imageFiles, hasAnyFiles } = collectImageFilesFromDataTransfer(e.dataTransfer);
+    if (!hasAnyFiles) return;
+    e.preventDefault();
+    if (imageFiles.length === 0) {
+      showToast(formatAttachmentError(new Error('UNSUPPORTED_IMAGE_FORMAT'), currentLang), 'error');
+      return;
+    }
+    onProcessingImageChange?.(true);
+    try {
+      const { saved, errors } = await processImageFilesBatch(imageFiles, currentLang);
+      if (saved.length > 0) insertAttachmentsIntoSource(saved);
+      if (errors.length > 0) showToast(errors[0], 'error');
+    } finally {
+      onProcessingImageChange?.(false);
+    }
+  };
+
+  const handleSourcePaste = async (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const dt = e.clipboardData;
+    if (!dt) return;
+    const { imageFiles } = collectImageFilesFromDataTransfer(dt);
+    const plainText = dt.getData('text/plain') || '';
+    const hasFilesType = Boolean(dt.types && Array.from(dt.types).includes('Files'));
+
+    if (imageFiles.length > 0 && !plainText.trim()) {
+      e.preventDefault();
+      onProcessingImageChange?.(true);
+      try {
+        const { saved, errors } = await processImageFilesBatch(imageFiles, currentLang);
+        if (saved.length > 0) insertAttachmentsIntoSource(saved);
+        if (errors.length > 0) showToast(errors[0], 'error');
+      } finally {
+        onProcessingImageChange?.(false);
+      }
+      return;
+    }
+
+    if (imageFiles.length === 0 && !plainText.trim() && hasFilesType && window.gtdApi?.readClipboardImage) {
+      e.preventDefault();
+      onProcessingImageChange?.(true);
+      try {
+        const clipFile = await window.gtdApi.readClipboardImage();
+        if (!clipFile) {
+          showToast(formatAttachmentError(new Error('UNSUPPORTED_IMAGE_FORMAT'), currentLang), 'error');
+          return;
+        }
+        const res = await processAndSaveImageFile(clipFile);
+        insertAttachmentsIntoSource([res.attachment]);
+      } catch (err) {
+        showToast(formatAttachmentError(err, currentLang), 'error');
+      } finally {
+        onProcessingImageChange?.(false);
+      }
+    }
+  };
+
   return (
     <div className="relative w-full">
       <textarea
@@ -424,6 +526,8 @@ export const SourceEditor = forwardRef<SourceEditorRef, SourceEditorProps>(({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={handleKeyDown}
+        onDrop={handleSourceDrop}
+        onPaste={handleSourcePaste}
         onContextMenu={handleContextMenu}
         placeholder={placeholder || defaultPlaceholder}
         style={{ fontSize: 'calc(0.875rem * var(--note-zoom, 1))' }}

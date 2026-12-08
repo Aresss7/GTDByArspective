@@ -1,10 +1,15 @@
 import Database from 'better-sqlite3';
 import { Task, TaskDestination, TaskStatus } from '../../shared/types';
+import { AttachmentRepository } from './attachmentRepository';
 import { randomUUID } from 'crypto';
 const uuidv4 = () => randomUUID();
 
 export class TaskRepository {
-  constructor(private db: Database.Database) {}
+  private attachmentRepo: AttachmentRepository;
+
+  constructor(private db: Database.Database) {
+    this.attachmentRepo = new AttachmentRepository(db);
+  }
 
   getAll(): Task[] {
     const stmt = this.db.prepare('SELECT * FROM tasks WHERE deleted_at IS NULL ORDER BY is_pinned DESC, position ASC, created_at DESC');
@@ -140,6 +145,10 @@ export class TaskRepository {
       } catch (e) {
         console.warn('Failed to update project first step on task create:', e);
       }
+    }
+
+    if (!isContainer && task.notes) {
+      this.attachmentRepo.syncTaskAttachments(task.id, task.notes);
     }
 
     return task;
@@ -278,6 +287,8 @@ export class TaskRepository {
       }
     }
 
+    this.attachmentRepo.syncTaskAttachments(updatedTask.id, updatedTask.notes);
+
     return updatedTask;
   }
 
@@ -305,6 +316,11 @@ export class TaskRepository {
             .run('task', id, now);
         } catch {
           // Игнорируем в изолированных тестах, если таблица не инициализирована
+        }
+        try {
+          this.attachmentRepo.cleanupUnusedAttachments(0);
+        } catch (e) {
+          console.warn('Failed to cleanup unused attachments after permanent delete:', e);
         }
       }
       return res.changes > 0;

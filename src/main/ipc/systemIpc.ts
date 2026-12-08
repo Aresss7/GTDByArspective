@@ -39,15 +39,16 @@ export function registerSystemIpc(): void {
     return BackupManager.restoreBackup(filePath);
   });
 
-  // Экспорт всей базы данных через системный диалог сохранения файла
+  // Экспорт базы данных и изображений через системный диалог сохранения файла
   ipcMain.handle('system:exportData', async () => {
     const win = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0];
     const dateStr = new Date().toISOString().split('T')[0];
     const { filePath, canceled } = await dialog.showSaveDialog(win, {
       title: 'Экспорт данных Arspective GTD',
-      defaultPath: `Arspective-GTD-Backup-${dateStr}.db`,
+      defaultPath: `Arspective-GTD-Backup-${dateStr}.zip`,
       filters: [
-        { name: 'База данных GTD (*.db)', extensions: ['db'] },
+        { name: 'Полный архив GTD (БД + изображения) (*.zip)', extensions: ['zip'] },
+        { name: 'Только база данных SQLite (*.db)', extensions: ['db'] },
         { name: 'Все файлы (*.*)', extensions: ['*'] },
       ],
     });
@@ -65,13 +66,15 @@ export function registerSystemIpc(): void {
     }
   });
 
-  // Импорт базы данных через системный диалог выбора файла
+  // Импорт базы данных / полного архива через системный диалог выбора файла
   ipcMain.handle('system:importData', async () => {
     const win = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0];
     const { filePaths, canceled } = await dialog.showOpenDialog(win, {
       title: 'Импорт данных Arspective GTD',
       filters: [
-        { name: 'База данных GTD (*.db)', extensions: ['db'] },
+        { name: 'Резервная копия GTD (*.zip; *.db)', extensions: ['zip', 'db'] },
+        { name: 'Архив с изображениями (*.zip)', extensions: ['zip'] },
+        { name: 'База данных SQLite (*.db)', extensions: ['db'] },
         { name: 'Все файлы (*.*)', extensions: ['*'] },
       ],
       properties: ['openFile'],

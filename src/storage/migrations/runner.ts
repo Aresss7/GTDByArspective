@@ -351,6 +351,43 @@ export const migrations: Migration[] = [
       });
     },
   },
+  {
+    id: 13,
+    name: '013_note_attachments',
+    up: (db: Database.Database) => {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS attachments (
+          id TEXT PRIMARY KEY,
+          sha256 TEXT NOT NULL UNIQUE,
+          mime_type TEXT NOT NULL DEFAULT 'image/webp',
+          file_size INTEGER NOT NULL,
+          thumb_size INTEGER DEFAULT 0,
+          width INTEGER NOT NULL,
+          height INTEGER NOT NULL,
+          aspect_ratio REAL NOT NULL,
+          storage_path TEXT NOT NULL,
+          thumb_path TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_attachments_sha256 ON attachments(sha256);
+        CREATE INDEX IF NOT EXISTS idx_attachments_created_at ON attachments(created_at DESC);
+
+        CREATE TABLE IF NOT EXISTS task_attachments (
+          task_id TEXT NOT NULL,
+          attachment_id TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          PRIMARY KEY (task_id, attachment_id),
+          FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE,
+          FOREIGN KEY (attachment_id) REFERENCES attachments(id) ON DELETE CASCADE
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_task_attachments_attachment ON task_attachments(attachment_id);
+        CREATE INDEX IF NOT EXISTS idx_task_attachments_task ON task_attachments(task_id);
+      `);
+    },
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

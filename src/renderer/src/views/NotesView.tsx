@@ -11,6 +11,7 @@ import {
   FolderKanban,
   ChevronRight,
   Unlink,
+  Image as ImageIcon,
 } from 'lucide-react';
 import { Task, Project } from '@shared/types';
 import { matchesSearch } from '@shared/searchEngine';
@@ -22,10 +23,12 @@ import { MovePageModal } from '../components/MovePageModal';
 import { DeletePageModal } from '../components/DeletePageModal';
 import { NoteEditorPage } from '../components/NoteEditorPage';
 import { MaterialContainerPage } from '../components/MaterialContainerPage';
+import { NoteImagesGallery } from '../components/NoteImagesGallery';
 import { MarkdownPreview } from '../components/MarkdownEditor';
 import { Language, translations } from '../i18n/translations';
 import { useToast } from '../components/ToastNotification';
 import { getNextPinnedNotePosition, sortNotesForDisplay } from '../utils/noteSorting';
+import { stripNoteImageTagsForCopy } from '../utils/noteImageHelpers';
 import {
   isMaterialContainer,
   getContainerPagesCount,
@@ -81,6 +84,7 @@ export const NotesView: React.FC<NotesViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
   const [noteToDelete, setNoteToDelete] = useState<Task | null>(null);
+  const [activeNotesTab, setActiveNotesTab] = useState<'notes' | 'images'>('notes');
 
   const t = translations[language] || translations.ru;
   const isEn = language === 'en';
@@ -129,7 +133,8 @@ export const NotesView: React.FC<NotesViewProps> = ({
   };
 
   const handleCopyNoteFromList = async (note: Task) => {
-    const textToCopy = `${note.title}\n\n${note.notes || ''}`.trim();
+    const cleanBody = stripNoteImageTagsForCopy(note.notes || '', language);
+    const textToCopy = `${note.title}\n\n${cleanBody}`.trim();
     if (navigator.clipboard && textToCopy) {
       await navigator.clipboard.writeText(textToCopy);
       showToast(isEn ? 'Note copied to clipboard' : 'Текст заметки скопирован', 'success');
@@ -532,20 +537,52 @@ export const NotesView: React.FC<NotesViewProps> = ({
   return (
     <>
       <div className="w-full max-w-6xl mx-auto space-y-6">
-        {/* Панель поиска, индикатор закреплений и переключатель вида */}
+        {/* Переключатель вкладок Заметки / Изображения + поиск и инструменты */}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="relative flex-1 max-w-md">
-            <Search className="w-4 h-4 absolute left-3.5 top-3 text-zinc-400" />
-            <input
-              ref={searchInputRef}
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={t.notesSearchPlaceholder}
-              className="w-full pl-10 pr-4 py-2.5 rounded-full bg-white dark:bg-[#222222] border border-zinc-200 dark:border-zinc-700 focus:border-zinc-400 dark:focus:border-zinc-500 text-xs focus:outline-none transition-all text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 shadow-xs"
-            />
+          <div className="flex items-center space-x-3 flex-1 min-w-[260px]">
+            <div className="flex items-center space-x-1 p-1 bg-zinc-100 dark:bg-[#222222] rounded-full border border-zinc-200 dark:border-zinc-700 shrink-0 shadow-xs">
+              <button
+                type="button"
+                onClick={() => setActiveNotesTab('notes')}
+                className={`flex items-center space-x-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer ${
+                  activeNotesTab === 'notes'
+                    ? 'bg-white dark:bg-[#191919] text-zinc-900 dark:text-zinc-100 shadow-xs'
+                    : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-300'
+                }`}
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>{t.notesTabNotes}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveNotesTab('images')}
+                className={`flex items-center space-x-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer ${
+                  activeNotesTab === 'images'
+                    ? 'bg-white dark:bg-[#191919] text-zinc-900 dark:text-zinc-100 shadow-xs'
+                    : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-300'
+                }`}
+              >
+                <ImageIcon className="w-3.5 h-3.5" />
+                <span>{t.notesTabImages}</span>
+              </button>
+            </div>
+
+            {activeNotesTab === 'notes' && (
+              <div className="relative flex-1 max-w-md">
+                <Search className="w-4 h-4 absolute left-3.5 top-3 text-zinc-400" />
+                <input
+                  ref={searchInputRef}
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder={t.notesSearchPlaceholder}
+                  className="w-full pl-10 pr-4 py-2.5 rounded-full bg-white dark:bg-[#222222] border border-zinc-200 dark:border-zinc-700 focus:border-zinc-400 dark:focus:border-zinc-500 text-xs focus:outline-none transition-all text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 shadow-xs"
+                />
+              </div>
+            )}
           </div>
 
+          {activeNotesTab === 'notes' && (
           <div className="flex items-center space-x-2 shrink-0">
             <span
               className={`text-xs font-semibold px-2.5 py-1.5 rounded-full border flex items-center space-x-1.5 shadow-xs transition-colors ${
@@ -588,9 +625,16 @@ export const NotesView: React.FC<NotesViewProps> = ({
               )}
             </button>
           </div>
+          )}
         </div>
 
-        {sortedNotes.length === 0 ? (
+        {activeNotesTab === 'images' ? (
+          <NoteImagesGallery
+            language={language}
+            onOpenNote={(noteId) => setSelectedNoteId(noteId)}
+            refreshTrigger={tasks}
+          />
+        ) : sortedNotes.length === 0 ? (
           <div className="h-64 flex flex-col items-center justify-center text-center p-8 border-2 border-dashed border-zinc-200 dark:border-zinc-800 rounded-3xl bg-white/60 dark:bg-[#222222]">
             <div className="w-14 h-14 rounded-2xl bg-zinc-100 dark:bg-[#282828] flex items-center justify-center text-zinc-400 mb-3 shadow-sm">
               <FileText className="w-7 h-7" />

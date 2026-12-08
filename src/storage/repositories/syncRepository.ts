@@ -4,10 +4,12 @@ import {
   SyncDevice, 
   SyncTombstone, 
   Task, 
-  Project 
+  Project,
+  NoteAttachment,
 } from '../../shared/types';
 import { TaskRepository } from './taskRepository';
 import { ProjectRepository } from './projectRepository';
+import { AttachmentRepository, extractAttachmentIdsFromNotes } from './attachmentRepository';
 
 function parseTimestamp(ts: any): number {
   if (!ts) return 0;
@@ -36,10 +38,16 @@ export function stripLegacyConflictDuplicates(text: string | null | undefined): 
 export class SyncRepository {
   private taskRepo: TaskRepository;
   private projectRepo: ProjectRepository;
+  private attachmentRepo: AttachmentRepository;
 
   constructor(private db: Database.Database) {
     this.taskRepo = new TaskRepository(db);
     this.projectRepo = new ProjectRepository(db);
+    this.attachmentRepo = new AttachmentRepository(db);
+  }
+
+  getAttachmentRepository(): AttachmentRepository {
+    return this.attachmentRepo;
   }
 
   // Хэширование секретного токена авторизации (в базе хранится только хэш)
@@ -221,13 +229,15 @@ export class SyncRepository {
     tasks: Task[];
     projects: Project[];
     tombstones: SyncTombstone[];
+    attachments: NoteAttachment[];
   } {
     // Если sinceTimestamp отсутствует или невалиден — отправляем все существующие данные (первая синхронизация)
     if (!sinceTimestamp) {
       const tasks = this.db.prepare('SELECT * FROM tasks').all() as Task[];
       const projects = this.db.prepare('SELECT * FROM projects').all() as Project[];
       const tombstones = this.db.prepare('SELECT entity_type, entity_id, deleted_at FROM sync_tombstones').all() as SyncTombstone[];
-      return { tasks, projects, tombstones };
+      const attachments = this.attachmentRepo.getAll();
+      return { tasks, projects, tombstones, attachments };
     }
 
     const sinceMs = parseTimestamp(sinceTimestamp);
@@ -235,7 +245,8 @@ export class SyncRepository {
       const tasks = this.db.prepare('SELECT * FROM tasks').all() as Task[];
       const projects = this.db.prepare('SELECT * FROM projects').all() as Project[];
       const tombstones = this.db.prepare('SELECT entity_type, entity_id, deleted_at FROM sync_tombstones').all() as SyncTombstone[];
-      return { tasks, projects, tombstones };
+      const attachments = this.attachmentRepo.getAll();
+      return { tasks, projects, tombstones, attachments };
     }
 
     // Безопасный перехлёст в 5 секунд (5000 мс) нивелирует дрейф часов между устройствами и погрешности миллисекунд
@@ -250,7 +261,19 @@ export class SyncRepository {
     const allTombstones = this.db.prepare('SELECT entity_type, entity_id, deleted_at FROM sync_tombstones').all() as SyncTombstone[];
     const tombstones = allTombstones.filter((tb) => parseTimestamp(tb.deleted_at) > safeSinceMs);
 
-    return { tasks, projects, tombstones };
+    // Вложения, обновлённые после safeSinceMs ИЛИ привязанные к изменившимся задачам (важно при дедупликации)
+    const referencedAttIds = new Set<string>();
+    for (const task of tasks) {
+      for (const attId of extractAttachmentIdsFromNotes(task.notes)) {
+        referencedAttIds.add(attId);
+      }
+    }
+    const allAttachments = this.attachmentRepo.getAll();
+    const attachments = allAttachments.filter(
+      (att) => parseTimestamp(att.updated_at) > safeSinceMs || referencedAttIds.has(att.id)
+    );
+
+    return { tasks, projects, tombstones, attachments };
   }
 
   // 5. Безопасное применение изменений клиента с защитой от потери данных
@@ -259,6 +282,7 @@ export class SyncRepository {
       tasks?: Task[];
       projects?: Project[];
       tombstones?: SyncTombstone[];
+      attachments?: NoteAttachment[];
     },
     deviceId: string
   ): {
@@ -622,11 +646,35 @@ export class SyncRepository {
                 deleted_at: tDeletedAt !== undefined ? tDeletedAt : local.deleted_at,
               });
 
+              const persistedNotes = finalIsContainer ? null : finalNotes;
+              this.attachmentRepo.syncTaskAttachments(taskId, persistedNotes);
+
               appliedTasks++;
             } else if (localTs > clientTs) {
               // Версия на компьютере новее — компьютерные изменения вернутся клиенту в serverChanges
             }
           }
+        }
+      }
+
+      // 4. Применяем метаданные вложений клиента (сами бинарные файлы передаются отдельно)
+      if (clientChanges.attachments && clientChanges.attachments.length > 0) {
+        for (const rawAtt of clientChanges.attachments) {
+          const a = rawAtt as any;
+          const sha256 = a.sha256 || a.hash;
+          if (!sha256) continue;
+          this.attachmentRepo.upsertMetadataFromSync({
+            id: a.id,
+            sha256: String(sha256).toLowerCase(),
+            mime_type: a.mime_type || a.mimeType || 'image/webp',
+            file_size: Number(a.file_size ?? a.fileSize ?? 0),
+            width: Number(a.width ?? 1),
+            height: Number(a.height ?? 1),
+            aspect_ratio: a.aspect_ratio ?? a.aspectRatio,
+            storage_path: a.storage_path || a.storagePath,
+            created_at: a.created_at || a.createdAt,
+            updated_at: a.updated_at || a.updatedAt,
+          });
         }
       }
 

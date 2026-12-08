@@ -117,6 +117,49 @@ export interface SyncStatus {
   pairedDevicesCount: number;
 }
 
+export interface NoteAttachment {
+  id: string;
+  sha256: string;
+  mime_type: string;
+  file_size: number;
+  thumb_size?: number;
+  width: number;
+  height: number;
+  aspect_ratio: number;
+  storage_path: string;
+  thumb_path?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AttachmentGalleryNoteRef {
+  id: string;
+  title: string;
+  parent_id?: string | null;
+}
+
+export interface AttachmentGalleryItem {
+  attachment: NoteAttachment;
+  notes: AttachmentGalleryNoteRef[];
+}
+
+export interface AttachmentStorageStats {
+  imagesCount: number;
+  imagesBytes: number;
+  cacheBytes: number;
+  unusedCount: number;
+  storagePath: string;
+  warningThresholdBytes: number;
+  isLargeStorage: boolean;
+}
+
+export interface PickedImageFile {
+  fileName: string;
+  mimeType: string;
+  bytes: Uint8Array;
+  size?: number;
+}
+
 export interface SyncTombstone {
   entity_type: 'task' | 'project';
   entity_id: string;
@@ -130,6 +173,7 @@ export interface SyncPayload {
     tasks: Task[];
     projects: Project[];
     tombstones: SyncTombstone[];
+    attachments?: NoteAttachment[];
   };
 }
 
@@ -140,7 +184,9 @@ export interface SyncResult {
     tasks: Task[];
     projects: Project[];
     tombstones: SyncTombstone[];
+    attachments?: NoteAttachment[];
   };
+  neededAttachmentSha256s?: string[];
   stats: {
     appliedTasks: number;
     appliedProjects: number;
@@ -245,6 +291,23 @@ export interface GtdApi {
   getWindowCloseAction: () => Promise<WindowCloseAction>;
   setAutoLaunchSettings?: (settings: AutoLaunchSettings) => Promise<AutoLaunchSettings>;
   getAutoLaunchSettings?: () => Promise<AutoLaunchSettings>;
+
+  // Attachments (Note Images)
+  pickImageFiles?: () => Promise<PickedImageFile[]>;
+  readClipboardImage?: () => Promise<PickedImageFile | null>;
+  saveOptimizedAttachment?: (payload: {
+    fullWebp: Uint8Array;
+    thumbWebp?: Uint8Array;
+    width: number;
+    height: number;
+    mimeType?: string;
+  }) => Promise<{ attachment: NoteAttachment; deduplicated: boolean }>;
+  saveThumbnailCache?: (sha256: string, thumbWebp: Uint8Array) => Promise<boolean>;
+  getAttachmentById?: (id: string) => Promise<(NoteAttachment & { hasFile: boolean; hasThumb: boolean }) | null>;
+  getAttachmentGallery?: () => Promise<AttachmentGalleryItem[]>;
+  getAttachmentStorageStats?: () => Promise<AttachmentStorageStats>;
+  clearAttachmentCache?: () => Promise<{ clearedBytes: number }>;
+  cleanupUnusedAttachments?: (minAgeMs?: number) => Promise<{ removedCount: number; freedBytes: number }>;
 }
 
 export type WindowCloseAction = 'tray' | 'quit';
